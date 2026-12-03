@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Matematyka Dyskretna — Solver Z3 (Teoria Mnogości &amp; KRZ)</title>
+  <link rel="stylesheet" href="/styles.css?v=5" />
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+</head>
+<body>
+  <div id="app" v-cloak>
+    <!-- Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-logo">Z3</div>
+        <div>
+          <h1>Matematyka Dyskretna — Solver</h1>
+          <p class="subtitle">Teoria Mnogości (3 metody) &amp; Logika KRZ (3 metody) • Microsoft Z3 + C# + Vue 3</p>
+        </div>
+      </div>
+      <div class="health-pill" :class="{ ok: health.status === 'ok' }" v-if="health.status">
+        <span class="dot"></span>
+        <span>Z3 v{{ health.z3Version }} ({{ health.arch }})</span>
+      </div>
+    </header>
+
+    <!-- Main Navigation Tabs -->
+    <nav class="main-nav">
+      <button class="nav-btn" :class="{ active: activeTab === 'sets' }" @click="activeTab = 'sets'">
+        <span class="nav-icon">∪</span> Teoria Mnogości
+        <span class="nav-badge">0–1 • Venn • Wprost</span>
+      </button>
+      <button class="nav-btn" :class="{ active: activeTab === 'krz' }" @click="activeTab = 'krz'">
+        <span class="nav-icon">⇒</span> Logika KRZ
+        <span class="nav-badge">0–1 • NPKA • Skrócona</span>
+      </button>
+      <button class="nav-btn" :class="{ active: activeTab === 'presets' }" @click="activeTab = 'presets'">
+        <span class="nav-icon">📚</span> Baza Zadań (Zad. 27–30 &amp; KRZ)
+        <span class="nav-badge">{{ presets.length }}</span>
+      </button>
+      <button class="nav-btn nav-btn-review" :class="{ active: activeTab === 'review' }" @click="activeTab = 'review'">
+        <span class="nav-icon">🎯</span> Powtórka (Kolokwium)
+        <span class="nav-badge">{{ reviewDoneCount }}/{{ reviewTasks.length }}</span>
+      </button>
+    </nav>
+
+    <main class="container">
+      <!-- ==================== MODULE 1: TEORIA MNOGOŚCI ==================== -->
+      <section v-show="activeTab === 'sets'" class="module-section">
+        <div class="input-card">
+          <div class="input-header">
+            <label for="setInput">Wpisz zadanie z teorii mnogości (równość, zawieranie lub implikację):</label>
+            <span class="hint">Obsługuje m.in. <code>A suma B = B suma A</code>, <code>A ∪ B = B ∪ A</code>, <code>(A \ B) ∪ C = ...</code>, <code>(A ⊂ B) ∧ (C ⊂ D) ⇒ A ∩ C ⊂ B ∩ D</code></span>
+          </div>
+          <div class="input-row">
+            <input
+              id="setInput"
+              ref="setInputEl"
+              v-model="setInput"
+              @keyup.enter="solveSets"
+              type="text"
+              placeholder="np. A ∪ B = B ∪ A  lub  (A ∪ B) \ C = (A \ C) ∪ (B \ C)"
+              autocomplete="off"
+            />
+            <button class="btn-primary" @click="solveSets" :disabled="loadingSets">
+              {{ loadingSets ? 'Rozwiązuję (Z3)...' : 'Rozwiąż na 3 metody' }}
+            </button>
+          </div>
+
+          <div class="symbol-bar">
+            <span class="bar-label">Symbole:</span>
+            <button v-for="sym in setSymbols" :key="sym.val" class="sym-btn" @click="insertSymbol('sets', sym.val)" :title="sym.title">
+              {{ sym.label }}
+            </button>
+            <span class="bar-sep"></span>
+            <span class="bar-label">Szybkie przykłady:</span>
+            <button class="quick-chip" @click="runSetPreset('A ∪ B = B ∪ A')">27.2</button>
+            <button class="quick-chip" @click="runSetPreset('A ∩ (B ∪ C) = (A ∩ B) ∪ (A ∩ C)')">27.5</button>
+            <button class="quick-chip" @click="runSetPreset('(A ∪ B) \\ C = (A \\ C) ∪ (B \\ C)')">28.1</button>
+            <button class="quick-chip" @click="runSetPreset('A \\ [B \\ (C \\ D)] = (A \\ B) ∪ [(A ∩ C) \\ D]')">28.7 (4 zb.)</button>
+            <button class="quick-chip" @click="runSetPreset('(A ∪ B ∪ C) \\ (A ∪ B) = C')">29.4 (Fałsz)</button>
+            <button class="quick-chip" @click="runSetPreset('(A ⊂ B) ∧ (C ⊂ D) ⇒ A ∩ C ⊂ B ∩ D')">30.1 (Impl.)</button>
+          </div>
+        </div>
+
+        <!-- Error banner -->
+        <div v-if="setResult && !setResult.success" class="alert-error">
+          <strong>Błąd składni:</strong> {{ setResult.error }}
+        </div>
+
+        <!-- Results -->
+        <div v-if="setResult && setResult.success" class="results-wrap">
+          <!-- Verdict Banner -->
+          <div class="verdict-card" :class="setResult.isTautology ? 'verdict-true' : 'verdict-false'">
+            <div class="verdict-main">
+              <div class="verdict-badge">{{ setResult.isTautology ? '✓ TTM' : '✗ FAŁSZ' }}</div>
+              <div>
+                <div class="verdict-formula">{{ setResult.normalizedFormula }}</div>
+                <h2>{{ setResult.verdictTitle }}</h2>
+                <p>{{ setResult.verdictExplanation }}</p>
+              </div>
+            </div>
+            <div class="z3-meta">
+              <div class="z3-tag">Solver Z3: <strong>{{ setResult.z3.status }}</strong> ({{ setResult.z3.elapsedMs }} ms)</div>
+              <button class="btn-ghost" @click="showSetSmt = !showSetSmt">
+                {{ showSetSmt ? 'Ukryj SMT-LIB2' : 'Pokaż SMT-LIB2 (Z3)' }}
+              </button>
+            </div>
+          </div>
+
+          <pre v-if="showSetSmt" class="smt-box">{{ setResult.z3.smtLib2 }}</pre>
+
+          <!-- Counterexample Box (if false) -->
+          <div v-if="setResult.counterexample" class="counterexample-card">
+            <h3>🔍 Kontrprzykład wyznaczony przez Z3</h3>
+            <p class="ce-desc">{{ setResult.counterexample.elementExplanation }}</p>
+            <div class="ce-sets">
+              <span class="ce-chip">Uniwersum: <strong>{{ setResult.counterexample.universeDescription }}</strong></span>
+              <span class="ce-chip" v-for="(val, key) in setResult.counterexample.concreteSets" :key="key">
+                {{ key }} = <strong>{{ val }}</strong>
+              </span>
+              <span class="ce-chip ce-lhs">L = <strong>{{ setResult.counterexample.leftEvaluated }}</strong></span>
+              <span class="ce-chip ce-rhs">P = <strong>{{ setResult.counterexample.rightEvaluated }}</strong></span>
+            </div>
+          </div>
+
+          <!-- Method Switcher (or All 3 View) -->
+          <div class="method-tabs">
+            <button :class="{ active: setMethodView === 'all' }" @click="setMethodView = 'all'">Wszystkie 3 metody</button>
+            <button :class="{ active: setMethodView === 'm1' }" @click="setMethodView = 'm1'">1. Tabela 0–1 (χ)</button>
+            <button :class="{ active: setMethodView === 'm2' }" @click="setMethodView = 'm2'">2. Diagramy Venna (DV)</button>
+            <button :class="{ active: setMethodView === 'm3' }" @click="setMethodView = 'm3'">3. Metoda wprost</button>
+          </div>
+
+          <!-- METHOD 1: TABELA 0-1 -->
+          <div v-show="setMethodView === 'all' || setMethodView === 'm1'" class="method-card">
+            <div class="method-header">
+              <span class="method-num">Metoda 1</span>
+              <h3>Tabela 0–1 (Funkcja charakterystyczna χ)</h3>
+            </div>
+            <div class="table-scroll">
+              <table class="truth-table">
+                <thead>
+                  <tr>
+                    <th v-for="(col, idx) in setResult.method1TruthTable.columns" :key="idx" :class="'col-' + col.role">
+                      {{ col.header }}
+                    </th>
+                    <th class="col-status">Zgodność</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="(row, rIdx) in setResult.method1TruthTable.rows" :key="rIdx" :class="{ 'row-mismatch': row.isCounterexample }">
+                    <td v-for="(val, cIdx) in row.values" :key="cIdx" :class="['col-' + setResult.method1TruthTable.columns[cIdx].role, val === 1 ? 'val-1' : 'val-0']">
+                      {{ val }}
+                    </td>
+                    <td class="col-status">
+                      <span v-if="row.isMatch" class="status-ok">✓</span>
+                      <span v-else class="status-bad">✗ Kontrprzykład</span>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="method-footer">
+              <div class="math-conclusion">{{ setResult.method1TruthTable.conclusionFormula }}</div>
+              <p>{{ setResult.method1TruthTable.conclusionText }}</p>
+            </div>
+          </div>
+
+          <!-- METHOD 2: DIAGRAMY VENNA -->
+          <div v-show="setMethodView === 'all' || setMethodView === 'm2'" class="method-card">
+            <div class="method-header">
+              <span class="method-num">Metoda 2</span>
+              <h3>Diagramy Venna (DV) — {{ setResult.method2Venn.variableCount }} {{ setResult.method2Venn.variableCount === 1 ? 'zbiór' : (setResult.method2Venn.variableCount < 5 ? 'zbiory' : 'zbiorów') }}</h3>
+              <div class="venn-controls" v-if="setResult.method2Venn.supported">
+                <label class="toggle-label">
+                  <input type="checkbox" v-model="vennHatchMode" />
+                  Tryb kreskowania (jak na tablicy)
+                </label>
+              </div>
+            </div>
+
+            <div v-if="!setResult.method2Venn.supported" class="info-box">
+              {{ setResult.method2Venn.unsupportedReason }}
+            </div>
+
+            <div v-else class="venn-workspace">
+              <div class="venn-grid">
+                <!-- Left Side Diagram -->
+                <div class="venn-panel">
+                  <div class="venn-panel-title">
+                    Lewa strona (L): <code>{{ activeLeftVennStep ? activeLeftVennStep.expression : setResult.method2Venn.leftLabel }}</code>
+                    <button v-if="activeLeftVennStep" class="btn-step-reset" @click="activeLeftVennStep = null">Pokaż wynik L</button>
+                  </div>
+                  <div class="venn-svg-box" v-html="renderVennSvg(setResult.method2Venn, 'left', vennHatchMode, hoveredMask, activeLeftVennStep ? activeLeftVennStep.activeMasks : null)"
+                       @mousemove="onVennHover($event, setResult.method2Venn)"
+                       @mouseleave="hoveredMask = null"></div>
+                  <div class="venn-legend" v-if="vennHatchMode && setResult.method2Venn.leftSub1Label && !activeLeftVennStep">
+                    <span><i class="swatch swatch-l"></i> Wynik L</span>
+                    <span><i class="swatch swatch-s1"></i> {{ setResult.method2Venn.leftSub1Label }}</span>
+                    <span v-if="setResult.method2Venn.leftSub2Label"><i class="swatch swatch-s2"></i> {{ setResult.method2Venn.leftSub2Label }}</span>
+                  </div>
+
+                  <!-- Kroki rysowania L -->
+                  <div class="venn-steps-box" v-if="setResult.method2Venn.leftSteps && setResult.method2Venn.leftSteps.length">
+                    <div class="venn-steps-title">✏️ Jak narysować L krok po kroku (kliknij krok, aby podejrzeć):</div>
+                    <div
+                      v-for="st in setResult.method2Venn.leftSteps"
+                      :key="'L' + st.stepNumber"
+                      class="venn-step-item"
+                      :class="{ active: activeLeftVennStep && activeLeftVennStep.stepNumber === st.stepNumber }"
+                      @click="toggleVennStep('left', st)"
+                    >
+                      <div class="venn-step-head">
+                        <span class="step-idx">{{ st.stepNumber }}</span>
+                        <strong>{{ st.actionTitle }}</strong>
+                        <code class="venn-step-expr">{{ st.expression }}</code>
+                      </div>
+                      <p class="venn-step-exp">{{ st.explanation }}</p>
+                      <div class="venn-step-regions" v-if="st.regionNames.length">
+                        <span class="reg-label">Zaznaczone części:</span>
+                        <span v-for="(rn, idx) in st.regionNames" :key="idx" class="reg-chip">{{ rn }}</span>
+                      </div>
+                      <div class="venn-step-regions" v-else>
+                        <span class="reg-label">Zaznaczone części: <em>brak (zbiór pusty ∅)</em></span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Equals / Not Equals Indicator -->
+                <div class="venn-center-op" :class="setResult.isTautology ? 'op-eq' : 'op-neq'">
+                  {{ setResult.statementKind === 'Equality' ? (setResult.isTautology ? '=' : '≠') : (setResult.isTautology ? '⊂' : '⊄') }}
+                </div>
+
+                <!-- Right Side Diagram -->
+                <div class="venn-panel">
+                  <div class="venn-panel-title">
+                    Prawa strona (P): <code>{{ activeRightVennStep ? activeRightVennStep.expression : setResult.method2Venn.rightLabel }}</code>
+                    <button v-if="activeRightVennStep" class="btn-step-reset" @click="activeRightVennStep = null">Pokaż wynik P</button>
+                  </div>
+                  <div class="venn-svg-box" v-html="renderVennSvg(setResult.method2Venn, 'right', vennHatchMode, hoveredMask, activeRightVennStep ? activeRightVennStep.activeMasks : null)"
+                       @mousemove="onVennHover($event, setResult.method2Venn)"
+                       @mouseleave="hoveredMask = null"></div>
+                  <div class="venn-legend" v-if="vennHatchMode && setResult.method2Venn.rightSub1Label && !activeRightVennStep">
+                    <span><i class="swatch swatch-r"></i> Wynik P</span>
+                    <span><i class="swatch swatch-s1"></i> {{ setResult.method2Venn.rightSub1Label }}</span>
+                    <span v-if="setResult.method2Venn.rightSub2Label"><i class="swatch swatch-s2"></i> {{ setResult.method2Venn.rightSub2Label }}</span>
+                  </div>
+
+                  <!-- Kroki rysowania P -->
+                  <div class="venn-steps-box" v-if="setResult.method2Venn.rightSteps && setResult.method2Venn.rightSteps.length">
+                    <div class="venn-steps-title">✏️ Jak narysować P krok po kroku (kliknij krok, aby podejrzeć):</div>
+                    <div
+                      v-for="st in setResult.method2Venn.rightSteps"
+                      :key="'R' + st.stepNumber"
+                      class="venn-step-item"
+                      :class="{ active: activeRightVennStep && activeRightVennStep.stepNumber === st.stepNumber }"
+                      @click="toggleVennStep('right', st)"
+                    >
+                      <div class="venn-step-head">
+                        <span class="step-idx">{{ st.stepNumber }}</span>
+                        <strong>{{ st.actionTitle }}</strong>
+                        <code class="venn-step-expr">{{ st.expression }}</code>
+                      </div>
+                      <p class="venn-step-exp">{{ st.explanation }}</p>
+                      <div class="venn-step-regions" v-if="st.regionNames.length">
+                        <span class="reg-label">Zaznaczone części:</span>
+                        <span v-for="(rn, idx) in st.regionNames" :key="idx" class="reg-chip">{{ rn }}</span>
+                      </div>
+                      <div class="venn-step-regions" v-else>
+                        <span class="reg-label">Zaznaczone części: <em>brak (zbiór pusty ∅)</em></span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Interactive Hover Inspector -->
+              <div class="venn-inspector">
+                <template v-if="hoveredRegion">
+                  <span>Region pod kursorem: <strong>{{ hoveredRegion.label }}</strong></span>
+                  <span class="pill" :class="hoveredRegion.inLeft ? 'pill-yes' : 'pill-no'">L: {{ hoveredRegion.inLeft ? 'TAK (1)' : 'NIE (0)' }}</span>
+                  <span class="pill" :class="hoveredRegion.inRight ? 'pill-yes' : 'pill-no'">P: {{ hoveredRegion.inRight ? 'TAK (1)' : 'NIE (0)' }}</span>
+                  <span v-if="hoveredRegion.isDifference" class="pill pill-diff">⚠ Różnica (Kontrprzykład)</span>
+                </template>
+                <template v-else>
+                  <span class="muted">Najedź kursorem na dowolny obszar diagramu Venna, aby sprawdzić jego przynależność do L i P.</span>
+                </template>
+              </div>
+
+              <div class="method-footer">
+                <div class="math-conclusion">{{ setResult.method2Venn.conclusionText }}</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- METHOD 3: METODA WPROST -->
+          <div v-show="setMethodView === 'all' || setMethodView === 'm3'" class="method-card">
+            <div class="method-header">
+              <span class="method-num">Metoda 3</span>
+              <h3>Metoda wprost (przekształcenia definicjami i prawami KRZ)</h3>
+            </div>
+
+            <div class="npka-layout">
+              <!-- Lewa kolumna: kroki dowodu wprost -->
+              <div class="npka-main">
+                <div class="proof-header-box">{{ setResult.method3DirectProof.header }}</div>
+                <div class="proof-steps">
+                  <div
+                    v-for="step in setResult.method3DirectProof.steps"
+                    :key="step.stepNumber"
+                    class="proof-step proof-step-hoverable"
+                    :class="{ 'proof-step-active': hoveredDirectLawId && hoveredDirectLawId === getDirectStepLawInfo(step).lawId }"
+                    @mouseenter="onDirectStepHover(step)"
+                    @mouseleave="onDirectStepLeave"
+                  >
+                    <div class="step-idx">{{ step.stepNumber }}</div>
+                    <div class="step-conn">{{ step.connector }}</div>
+                    <div class="step-expr">{{ step.expression }}</div>
+                    <div class="step-rule">
+                      <span class="rule-badge" :title="step.ruleName">{{ step.ruleShort }}</span>
+                      <span class="rule-full">{{ step.ruleName }}</span>
+                    </div>
+                    <div class="step-z3" :title="step.z3Verified ? 'Krok zweryfikowany przez Z3' : 'Niezweryfikowany'">
+                      {{ step.z3Verified ? '✓ Z3' : '!' }}
+                    </div>
+                  </div>
+                </div>
+                <div class="method-footer">
+                  <div class="math-conclusion">{{ setResult.method3DirectProof.footer }}</div>
+                  <p>{{ setResult.method3DirectProof.summary }}</p>
+                </div>
+              </div>
+
+              <!-- Prawa kolumna: ściągawka wzorów do Metody wprost -->
+              <aside class="npka-cheatsheet">
+                <div class="cheatsheet-head">
+                  <h4>📖 Ściągawka: Wzory do Metody wprost</h4>
+                  <p>Najedź na dowolny krok dowodu po lewej, aby podświetlić użyty wzór.</p>
+                </div>
+
+                <div
+                  v-for="group in directProofLawGroups"
+                  :key="group.id"
+                  class="law-group"
+                  :class="{ 'law-group-highlight': hoveredDirectGroupId === group.id }"
+                >
+                  <div class="law-group-title">{{ group.title }}</div>
+                  <div
+                    v-for="law in group.laws"
+                    :key="law.id"
+                    class="law-row"
+                    :class="{ 'law-row-highlight': hoveredDirectLawId === law.id }"
+                  >
+                    <code class="law-formula">{{ law.formula }}</code>
+                    <span class="law-name">{{ law.name }}</span>
+                  </div>
+                </div>
+              </aside>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== MODULE 2: KRZ (LOGIKA) ==================== -->
+      <section v-show="activeTab === 'krz'" class="module-section">
+        <div class="input-card">
+          <div class="input-header">
+            <label for="krzInput">Wpisz formułę Klasycznego Rachunku Zdań (KRZ):</label>
+            <span class="hint">Obsługuje: <code>~ ¬ !</code> (negacja), <code>&amp; ∧</code> (koniunkcja), <code>| ∨</code> (alternatywa), <code>-&gt; ⇒</code> (implikacja), <code>&lt;-&gt; ⇔</code> (równoważność)</span>
+          </div>
+          <div class="input-row">
+            <input
+              id="krzInput"
+              ref="krzInputEl"
+              v-model="krzInput"
+              @keyup.enter="solveKrz"
+              type="text"
+              placeholder="np. ((p ⇒ q) ∧ p) ⇒ q  lub  (p -> q) <-> (~q -> ~p)"
+              autocomplete="off"
+            />
+            <button class="btn-primary" @click="solveKrz" :disabled="loadingKrz">
+              {{ loadingKrz ? 'Rozwiązuję (Z3)...' : 'Rozwiąż na 3 metody' }}
+            </button>
+          </div>
+
+          <div class="symbol-bar">
+            <span class="bar-label">Symbole:</span>
+            <button v-for="sym in krzSymbols" :key="sym.val" class="sym-btn" @click="insertSymbol('krz', sym.val)" :title="sym.title">
+              {{ sym.label }}
+            </button>
+            <span class="bar-sep"></span>
+            <span class="bar-label">Przykłady:</span>
+            <button class="quick-chip" @click="runKrzPreset('((p ⇒ q) ∧ p) ⇒ q')">Modus Ponens</button>
+            <button class="quick-chip" @click="runKrzPreset('(p ⇒ q) ⇔ (¬q ⇒ ¬p)')">Kontrapozycja</button>
+            <button class="quick-chip" @click="runKrzPreset('((p ⇒ q) ⇒ p) ⇒ p')">Peirce</button>
+            <button class="quick-chip" @click="runKrzPreset('((p ⇒ q) ∧ q) ⇒ p')">Fałszywa</button>
+          </div>
+        </div>
+
+        <div v-if="krzResult && !krzResult.success" class="alert-error">
+          <strong>Błąd składni:</strong> {{ krzResult.error }}
+        </div>
+
+        <div v-if="krzResult && krzResult.success" class="results-wrap">
+          <div class="verdict-card" :class="krzResult.isTautology ? 'verdict-true' : (krzResult.classification === 'Contradiction' ? 'verdict-false' : 'verdict-warn')">
+            <div class="verdict-main">
+              <div class="verdict-badge">
+                {{ krzResult.isTautology ? '✓ TAUTOLOGIA' : (krzResult.classification === 'Contradiction' ? '⊥ SPRZECZNOŚĆ' : '⚠ SPEŁNIALNA') }}
+              </div>
+              <div>
+                <div class="verdict-formula">{{ krzResult.normalizedFormula }}</div>
+                <h2>{{ krzResult.verdictTitle }}</h2>
+                <p>{{ krzResult.verdictExplanation }}</p>
+              </div>
+            </div>
+            <div class="z3-meta">
+              <div class="z3-tag">Solver Z3: <strong>{{ krzResult.z3.status }}</strong> ({{ krzResult.z3.elapsedMs }} ms)</div>
+              <button class="btn-ghost" @click="showKrzSmt = !showKrzSmt">
+                {{ showKrzSmt ? 'Ukryj SMT-LIB2' : 'Pokaż SMT-LIB2 (Z3)' }}
+              </button>
+            </div>
+          </div>
+
+          <pre v-if="showKrzSmt" class="smt-box">{{ krzResult.z3.smtLib2 }}</pre>
+
+          <div class="method-tabs">
+            <button :class="{ active: krzMethodView === 'all' }" @click="krzMethodView = 'all'">Wszystkie 3 metody</button>
+            <button :class="{ active: krzMethodView === 'm1' }" @click="krzMethodView = 'm1'">1. Tabela 0–1</button>
+            <button :class="{ active: krzMethodView === 'm2' }" @click="krzMethodView = 'm2'">2. Metoda NPKA</button>
+            <button :class="{ active: krzMethodView === 'm3' }" @click="krzMethodView = 'm3'">3. Metoda skrócona</button>
+          </div>
+
+          <!-- KRZ METHOD 1: TABELA 0-1 -->
+          <div v-show="krzMethodView === 'all' || krzMethodView === 'm1'" class="method-card">
+            <div class="method-header">
+              <span class="method-num">Metoda 1</span>
+              <h3>Tabela 0–1 (Tabela prawdy)</h3>
+            </div>
+            <div class="table-scroll" v-if="krzResult.method1TruthTable.rows.length > 0">
+              <table class="truth-table">
+                <thead>
+                  <tr>
+                    <th v-for="(col, idx) in krzResult.method1TruthTable.columns" :key="idx" :class="'col-' + col.role">
+                      {{ col.header }}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="(row, rIdx) in krzResult.method1TruthTable.rows" :key="rIdx" :class="{ 'row-mismatch': !row.formulaValue }">
+                    <td v-for="(val, cIdx) in row.values" :key="cIdx" :class="['col-' + krzResult.method1TruthTable.columns[cIdx].role, val === 1 ? 'val-1' : 'val-0']">
+                      {{ val }}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="method-footer">
+              <div class="math-conclusion">{{ krzResult.method1TruthTable.conclusionText }}</div>
+            </div>
+          </div>
+
+          <!-- KRZ METHOD 2: NPKA (Normalna Postać Koniunkcyjno-Alternatywna) -->
+          <div v-show="krzMethodView === 'all' || krzMethodView === 'm2'" class="method-card">
+            <div class="method-header">
+              <span class="method-num">Metoda 2</span>
+              <h3>Metoda NPKA — Normalna Postać Koniunkcyjno-Alternatywna</h3>
+            </div>
+
+            <div class="npka-layout">
+              <!-- Lewa kolumna: kroki sprowadzania do NPKA -->
+              <div class="npka-main">
+                <div class="npka-panel">
+                  <h4>Sprowadzenie do NPKA (koniunkcja alternatyw)</h4>
+                  <div class="proof-steps compact">
+                    <div
+                      v-for="s in krzResult.method2Npka.stepsToNpk"
+                      :key="s.stepNumber"
+                      class="npka-step"
+                      :class="{ 'npka-step-active': hoveredNpkaLawGroup && hoveredNpkaLawGroup === getStepLawGroup(s.title) }"
+                      @mouseenter="hoveredNpkaLawGroup = getStepLawGroup(s.title)"
+                      @mouseleave="hoveredNpkaLawGroup = null"
+                    >
+                      <div class="npka-step-head">
+                        <span class="step-idx">{{ s.stepNumber }}</span>
+                        <strong>{{ s.title }}</strong>
+                        <span class="step-z3">{{ s.z3Verified ? '✓ Z3' : '!' }}</span>
+                      </div>
+                      <div class="npka-formula">{{ s.formula }}</div>
+                      <div class="npka-exp">{{ s.explanation }}</div>
+                    </div>
+                  </div>
+                  <div class="canonical-box">
+                    <span class="canon-label">Pełna (kanoniczna) NPKA:</span>
+                    <code>{{ krzResult.method2Npka.canonicalNpkFormula }}</code>
+                  </div>
+                  <div class="clause-list" @mouseenter="hoveredNpkaLawGroup = 'simplify'" @mouseleave="hoveredNpkaLawGroup = null">
+                    <div class="clause-title">Analiza klauzul NPKA (test tautologii — czy w każdym nawiasie jest p ∨ ¬p):</div>
+                    <div v-for="(c, i) in krzResult.method2Npka.npkClauses" :key="i" class="clause-item" :class="c.isTautologicalOrContradictory ? 'cl-ok' : 'cl-bad'">
+                      <code>({{ c.clauseText }})</code>
+                      <span>{{ c.detail }}</span>
+                    </div>
+                  </div>
+                  <div class="npka-verdict" :class="krzResult.method2Npka.npkShowsTautology ? 'v-ok' : 'v-bad'">
+                    {{ krzResult.method2Npka.npkConclusion }}
+                  </div>
+                </div>
+              </div>
+
+              <!-- Prawa kolumna: ściągawka wzorów i praw logicznych do NPKA -->
+              <aside class="npka-cheatsheet">
+                <div class="cheatsheet-head">
+                  <h4>📖 Ściągawka: Prawa logiczne do NPKA</h4>
+                  <p>Najedź na dowolny krok po lewej, aby podświetlić użyte prawo.</p>
+                </div>
+
+                <div
+                  v-for="group in npkaLawGroups"
+                  :key="group.id"
+                  class="law-group"
+                  :class="{ 'law-group-highlight': hoveredNpkaLawGroup === group.id }"
+                >
+                  <div class="law-group-title">{{ group.title }}</div>
+                  <div v-for="(law, idx) in group.laws" :key="idx" class="law-row">
+                    <code class="law-formula">{{ law.formula }}</code>
+                    <span class="law-name">{{ law.name }}</span>
+                  </div>
+                </div>
+
+                <div class="law-tip">
+                  <strong>💡 Złota zasada NPKA na kolokwium:</strong>
+                  <ul>
+                    <li><strong>NPKA</strong> to <strong>koniunkcja (<code>∧</code>)</strong> nawiasów, wewnątrz których są same <strong>alternatywy (<code>∨</code>)</strong> zmiennych i ich negacji.</li>
+                    <li>Formuła jest <strong>TAUTOLOGIĄ</strong> wtedy i tylko wtedy, gdy <em>każdy</em> nawias zawiera parę <code>p ∨ ¬p</code> (lub stałą <code>1</code>).</li>
+                    <li>Jeśli jakiś nawias nie ma pary <code>p ∨ ¬p</code> — wyzerowanie go daje od razu <strong>kontrprzykład</strong>!</li>
+                  </ul>
+                </div>
+              </aside>
+            </div>
+          </div>
+
+          <!-- KRZ METHOD 3: METODA SKRÓCONA -->
+          <div v-show="krzMethodView === 'all' || krzMethodView === 'm3'" class="method-card">
+            <div class="method-header">
+              <span class="method-num">Metoda 3</span>
+              <h3>Metoda skrócona (dowód nie wprost — zakładamy F = 0)</h3>
+            </div>
+            <div class="proof-header-box">{{ krzResult.method3ShortMethod.initialAssumption }}</div>
+
+            <div class="branches-grid">
+              <div v-for="br in krzResult.method3ShortMethod.branches" :key="br.branchId"
+                   class="branch-card" :class="br.hasContradiction ? 'branch-contra' : 'branch-sat'">
+                <div class="branch-head">
+                  <strong>{{ br.title }}</strong>
+                  <span class="branch-badge">{{ br.outcome }}</span>
+                </div>
+                <ol class="branch-steps">
+                  <li v-for="(st, i) in br.steps" :key="i">
+                    <code class="st-formula">{{ st.formula }} = <strong>{{ st.assumedValue }}</strong></code>
+                    <span class="st-reason">{{ st.reason }}</span>
+                  </li>
+                </ol>
+                <div v-if="br.hasContradiction" class="branch-contra-msg">
+                  ⚡ {{ br.contradictionDetail }}
+                </div>
+                <div v-else class="branch-sat-msg">
+                  Kontrprzykład:
+                  <span v-for="(v, k) in br.variableAssignments" :key="k" class="assign-chip">{{ k }} = {{ v }}</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="method-footer">
+              <div class="math-conclusion">{{ krzResult.method3ShortMethod.conclusionText }}</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== MODULE 3: BAZA ZADAŃ (PDF + KRZ) ==================== -->
+      <section v-show="activeTab === 'presets'" class="module-section">
+        <div class="presets-intro">
+          <h2>Baza zadań z listy (PDF: Zadanie 27, 28, 29, 30) oraz KRZ</h2>
+          <p>Kliknij dowolne zadanie, aby natychmiast rozwiązać je wszystkimi 3 metodami z weryfikacją Z3.</p>
+        </div>
+        <div v-for="(items, category) in groupedPresets" :key="category" class="preset-group">
+          <h3>{{ category }}</h3>
+          <div class="preset-grid">
+            <button v-for="p in items" :key="p.id" class="preset-card" @click="openPreset(p)">
+              <div class="preset-top">
+                <span class="preset-id">{{ p.id }}</span>
+                <span class="preset-note" v-if="p.note">{{ p.note }}</span>
+              </div>
+              <div class="preset-formula">{{ p.formula }}</div>
+              <div class="preset-title">{{ p.title }}</div>
+            </button>
+          </div>
+        </div>
+      </section>
+      <!-- ==================== MODULE 4: POWTÓRKA (KOLOKWIUM) ==================== -->
+      <section v-show="activeTab === 'review'" class="module-section">
+        <div class="review-header-card">
+          <div>
+            <h2>🎯 Powtórka do kolokwium — pełny zestaw (8 KRZ + 16 TTM)</h2>
+            <p>Kliknij dowolne zadanie, aby otworzyć pełne rozwiązanie na 3 metody (z krokami rysowania Venna, ściągawkami praw i weryfikacją Z3). Możesz odhaczać przerobione zadania!</p>
+          </div>
+          <div class="review-progress-box">
+            <div class="review-progress-text">Przerobiono: <strong>{{ reviewDoneCount }} / {{ reviewTasks.length }}</strong></div>
+            <div class="review-progress-bar">
+              <div class="review-progress-fill" :style="{ width: (reviewTasks.length ? (reviewDoneCount / reviewTasks.length * 100) : 0) + '%' }"></div>
+            </div>
+            <button v-if="reviewDoneCount > 0" class="btn-ghost" @click="resetReviewProgress">Wyczyść postęp</button>
+          </div>
+        </div>
+
+        <div v-for="(items, category) in groupedReviewTasks" :key="category" class="preset-group">
+          <h3>{{ category }}</h3>
+          <div class="preset-grid">
+            <div v-for="p in items" :key="p.id" class="preset-card review-card" :class="{ 'review-done': isReviewDone(p.id) }" @click="openPreset(p)">
+              <div class="preset-top">
+                <span class="preset-id">{{ p.id }}</span>
+                <div class="review-top-right">
+                  <span class="preset-note" v-if="p.note">{{ p.note }}</span>
+                  <label class="review-check" @click.stop title="Oznacz jako przerobione">
+                    <input type="checkbox" :checked="isReviewDone(p.id)" @change="toggleReviewDone(p.id)" />
+                    <span>✓</span>
+                  </label>
+                </div>
+              </div>
+              <div class="preset-formula">{{ p.formula }}</div>
+              <div class="preset-title">{{ p.title }}</div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/app.js?v=5"></script>
+</body>
+</html>
