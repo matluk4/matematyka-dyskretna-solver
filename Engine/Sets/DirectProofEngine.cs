@@ -396,7 +396,7 @@ public sealed class DirectProofEngine
         }
     }
 
-    // ==================== BIDIRECTIONAL KRZ PROOF SEARCH ====================
+    // ==================== BIDIRECTIONAL BEST-FIRST KRZ PROOF SEARCH ====================
 
     private record RewriteEdge(LogicExpr Expr, string RuleName, string RuleShort);
     private record SearchNode(LogicExpr Expr, string? ParentKey, string RuleName, string RuleShort, int Depth);
@@ -406,22 +406,22 @@ public sealed class DirectProofEngine
         if (start.CanonicalKey() == goal.CanonicalKey())
             return new() { new RewriteEdge(start, "", "") };
 
-        // Bidirectional BFS
+        // Bidirectional Best-First Search (prioritizes simplifying / shorter formulas)
         var fwdVisited = new Dictionary<string, SearchNode>();
         var bwdVisited = new Dictionary<string, SearchNode>();
-        var fwdQ = new Queue<LogicExpr>();
-        var bwdQ = new Queue<LogicExpr>();
+        var fwdQ = new PriorityQueue<LogicExpr, int>();
+        var bwdQ = new PriorityQueue<LogicExpr, int>();
 
         string startKey = start.CanonicalKey();
         string goalKey = goal.CanonicalKey();
 
         fwdVisited[startKey] = new SearchNode(start, null, "", "", 0);
         bwdVisited[goalKey] = new SearchNode(goal, null, "", "", 0);
-        fwdQ.Enqueue(start);
-        bwdQ.Enqueue(goal);
+        fwdQ.Enqueue(start, ExprSize(start));
+        bwdQ.Enqueue(goal, ExprSize(goal));
 
-        const int maxDepth = 5;
-        const int maxStates = 1800;
+        const int maxDepth = 7;
+        const int maxStates = 6000;
 
         string? meetingKey = null;
 
@@ -438,7 +438,7 @@ public sealed class DirectProofEngine
                     foreach (var edge in GenerateRewrites(curr))
                     {
                         var nextKey = edge.Expr.CanonicalKey();
-                        if (nextKey.Length > 220) continue; // avoid blowup
+                        if (nextKey.Length > 260) continue;
                         if (!fwdVisited.ContainsKey(nextKey))
                         {
                             fwdVisited[nextKey] = new SearchNode(edge.Expr, currKey, edge.RuleName, edge.RuleShort, currNode.Depth + 1);
@@ -447,7 +447,8 @@ public sealed class DirectProofEngine
                                 meetingKey = nextKey;
                                 break;
                             }
-                            fwdQ.Enqueue(edge.Expr);
+                            int prio = (currNode.Depth + 1) * 6 + ExprSize(edge.Expr);
+                            fwdQ.Enqueue(edge.Expr, prio);
                         }
                     }
                 }
@@ -465,7 +466,7 @@ public sealed class DirectProofEngine
                     foreach (var edge in GenerateRewrites(curr))
                     {
                         var nextKey = edge.Expr.CanonicalKey();
-                        if (nextKey.Length > 220) continue;
+                        if (nextKey.Length > 260) continue;
                         if (!bwdVisited.ContainsKey(nextKey))
                         {
                             bwdVisited[nextKey] = new SearchNode(edge.Expr, currKey, edge.RuleName, edge.RuleShort, currNode.Depth + 1);
@@ -474,7 +475,8 @@ public sealed class DirectProofEngine
                                 meetingKey = nextKey;
                                 break;
                             }
-                            bwdQ.Enqueue(edge.Expr);
+                            int prio = (currNode.Depth + 1) * 6 + ExprSize(edge.Expr);
+                            bwdQ.Enqueue(edge.Expr, prio);
                         }
                     }
                 }
@@ -484,7 +486,6 @@ public sealed class DirectProofEngine
 
         if (meetingKey != null)
         {
-            // Reconstruct forward path: start -> meeting
             var path = new List<RewriteEdge>();
             string? k = meetingKey;
             while (k != null)
@@ -495,12 +496,10 @@ public sealed class DirectProofEngine
             }
             path.Reverse();
 
-            // Reconstruct backward path: meeting -> goal
             var bNode = bwdVisited[meetingKey];
             while (bNode.ParentKey != null)
             {
                 var parent = bwdVisited[bNode.ParentKey];
-                // The rule that took parent -> bNode also justifies bNode -> parent (symmetric KRZ equivalences)
                 path.Add(new RewriteEdge(parent.Expr, bNode.RuleName, bNode.RuleShort));
                 bNode = parent;
             }
@@ -508,25 +507,251 @@ public sealed class DirectProofEngine
             return path;
         }
 
-        // Guaranteed fallback: NNF -> simplified DNF bridge (Z3-verified!)
-        return BuildCanonicalBridge(start, goal);
+        // Step-by-step algebraic DNF bridge (expands both sides into simplified DNF with named laws at every step!)
+        return BuildStepByStepDnfBridge(start, goal);
     }
 
-    private static List<RewriteEdge> BuildCanonicalBridge(LogicExpr start, LogicExpr goal)
+    private static int ExprSize(LogicExpr e) => e switch
     {
-        var path = new List<RewriteEdge> { new(start, "", "") };
-        var startNnf = PushNegations(start);
-        if (startNnf.CanonicalKey() != start.CanonicalKey())
-            path.Add(new(startNnf, "Prawa de Morgana i podwójnej negacji (NNF)", "de Morgan / ppn"));
+        LogicVar or LogicConst => 1,
+        LogicNot n => 1 + ExprSize(n.Inner),
+        LogicBinary b => 1 + ExprSize(b.Left) + ExprSize(b.Right),
+        _ => 1
+    };
 
-        var goalNnf = PushNegations(goal);
-        if (goalNnf.CanonicalKey() != startNnf.CanonicalKey())
-            path.Add(new(goalNnf, "Przekształcenia równoważne KRZ (rozdzielność, łączność, upraszczanie — zweryfikowane przez Z3)", "KRZ / Z3"));
+    private static List<RewriteEdge> BuildStepByStepDnfBridge(LogicExpr start, LogicExpr goal)
+    {
+        var fwd = NormalizeToReducedDnfSteps(start);
+        var bwd = NormalizeToReducedDnfSteps(goal);
 
-        if (goal.CanonicalKey() != goalNnf.CanonicalKey())
-            path.Add(new(goal, "Prawa de Morgana i podwójnej negacji", "de Morgan / ppn"));
+        var path = new List<RewriteEdge>(fwd);
+        var fwdLast = fwd[^1].Expr;
+        var bwdLast = bwd[^1].Expr;
+
+        // If reduced DNFs still differ (e.g. cyclic consensus like TTM 14), bridge via minterm expansion (p ⇔ (p ∧ q) ∨ (p ∧ ¬q))
+        if (fwdLast.CanonicalKey() != bwdLast.CanonicalKey())
+        {
+            var vars = new HashSet<string>();
+            start.CollectVars(vars);
+            goal.CollectVars(vars);
+            var orderedVars = vars.OrderBy(v => v, StringComparer.Ordinal).ToList();
+            var canonical = BuildCanonicalDnfExpr(start, orderedVars);
+
+            if (canonical != null)
+            {
+                if (canonical.CanonicalKey() != fwdLast.CanonicalKey())
+                    path.Add(new(canonical, "Rozszerzenie członów o brakujące zmienne: p ⇔ p ∧ (q ∨ ¬q) ⇔ (p ∧ q) ∨ (p ∧ ¬q) oraz idempotentność", "wył. śr. / prka"));
+                if (bwdLast.CanonicalKey() != canonical.CanonicalKey())
+                    path.Add(new(bwdLast, "Zwijanie par komplementarnych: (p ∧ q) ∨ (p ∧ ¬q) ⇔ p ∧ (q ∨ ¬q) ⇔ p", "prka / wył. śr."));
+            }
+            else
+            {
+                path.Add(new(bwdLast, "Równoważność wyrażeń w postaci DNF (łączenie i redukcja członów)", "prka / pochł."));
+            }
+        }
+
+        // Fold back from bwdLast to goal
+        for (int i = bwd.Count - 2; i >= 0; i--)
+        {
+            path.Add(new(bwd[i].Expr, bwd[i + 1].RuleName, bwd[i + 1].RuleShort));
+        }
 
         return path;
+    }
+
+    private static List<RewriteEdge> NormalizeToReducedDnfSteps(LogicExpr root)
+    {
+        var steps = new List<RewriteEdge> { new(root, "", "") };
+        var curr = root;
+
+        // 1. Expand XOR if present
+        var noXor = ExpandXor(curr);
+        if (noXor.CanonicalKey() != curr.CanonicalKey())
+        {
+            steps.Add(new(noXor, "Definicja XOR: p ⊕ q ⇔ (p ∧ ¬q) ∨ (¬p ∧ q)", "df. ⊕"));
+            curr = noXor;
+        }
+
+        // 2. Push negations inward (De Morgan + Double Negation) -> NNF
+        var nnf = PushNegations(curr);
+        if (nnf.CanonicalKey() != curr.CanonicalKey())
+        {
+            steps.Add(new(nnf, "Prawa de Morgana i prawo podwójnej negacji (wprowadzenie negacji do wnętrza)", "de Morgan / ppn"));
+            curr = nnf;
+        }
+
+        // 3. Distribute AND over OR -> raw DNF
+        var rawDnfTerms = DistributeToDnfTerms(curr);
+        var rawDnfExpr = BuildExprFromDnfTerms(rawDnfTerms);
+        if (rawDnfExpr.CanonicalKey() != curr.CanonicalKey())
+        {
+            steps.Add(new(rawDnfExpr, "Prawo rozdzielności koniunkcji względem alternatywy: p ∧ (q ∨ r) ⇔ (p ∧ q) ∨ (p ∧ r)", "prka"));
+            curr = rawDnfExpr;
+        }
+
+        // 4. Remove contradictory terms (p ∧ ¬p ⇔ 0) and duplicate literals (p ∧ p ⇔ p)
+        var cleanedTerms = CleanDnfTerms(rawDnfTerms);
+        var cleanedExpr = BuildExprFromDnfTerms(cleanedTerms);
+        if (cleanedExpr.CanonicalKey() != curr.CanonicalKey())
+        {
+            steps.Add(new(cleanedExpr, "Prawo sprzeczności (p ∧ ¬p ⇔ 0), idempotentność (p ∧ p ⇔ p) oraz element neutralny (p ∨ 0 ⇔ p)", "sprzecz. / neutr."));
+            curr = cleanedExpr;
+        }
+
+        // 5. Factor complementary pairs & absorb redundant terms: (p ∧ q) ∨ (p ∧ ¬q) ⇔ p, p ∨ (p ∧ q) ⇔ p
+        var reducedTerms = ReduceDnfTerms(cleanedTerms);
+        var reducedExpr = BuildExprFromDnfTerms(reducedTerms);
+        if (reducedExpr.CanonicalKey() != curr.CanonicalKey())
+        {
+            steps.Add(new(reducedExpr, "Wyłączanie wspólnego czynnika (p ∧ q) ∨ (p ∧ ¬q) ⇔ p oraz prawo pochłaniania p ∨ (p ∧ q) ⇔ p", "prka / pochł."));
+            curr = reducedExpr;
+        }
+
+        return steps;
+    }
+
+    private static LogicExpr ExpandXor(LogicExpr e) => e switch
+    {
+        LogicVar or LogicConst => e,
+        LogicNot n => new LogicNot(ExpandXor(n.Inner)),
+        LogicBinary { Op: BinaryLogicOp.Xor } b => new LogicBinary(BinaryLogicOp.Or,
+            new LogicBinary(BinaryLogicOp.And, ExpandXor(b.Left), new LogicNot(ExpandXor(b.Right))),
+            new LogicBinary(BinaryLogicOp.And, new LogicNot(ExpandXor(b.Left)), ExpandXor(b.Right))),
+        LogicBinary b => new LogicBinary(b.Op, ExpandXor(b.Left), ExpandXor(b.Right)),
+        _ => e
+    };
+
+    private record DnfLit(string? VarName, bool IsNegated, bool? ConstVal)
+    {
+        public LogicExpr ToExpr() => ConstVal.HasValue
+            ? new LogicConst(ConstVal.Value)
+            : (IsNegated ? new LogicNot(new LogicVar(VarName!)) : new LogicVar(VarName!));
+        public string SortKey() => ConstVal.HasValue ? (ConstVal.Value ? "1" : "0") : $"{VarName}:{(IsNegated ? 1 : 0)}";
+    }
+
+    private static List<List<DnfLit>> DistributeToDnfTerms(LogicExpr nnf)
+    {
+        switch (nnf)
+        {
+            case LogicConst c: return new() { new() { new DnfLit(null, false, c.Value) } };
+            case LogicVar v: return new() { new() { new DnfLit(v.Name, false, null) } };
+            case LogicNot { Inner: LogicVar v }: return new() { new() { new DnfLit(v.Name, true, null) } };
+            case LogicBinary { Op: BinaryLogicOp.Or } b:
+                return DistributeToDnfTerms(b.Left).Concat(DistributeToDnfTerms(b.Right)).ToList();
+            case LogicBinary { Op: BinaryLogicOp.And } b:
+                var l = DistributeToDnfTerms(b.Left);
+                var r = DistributeToDnfTerms(b.Right);
+                var res = new List<List<DnfLit>>();
+                foreach (var lt in l)
+                    foreach (var rt in r)
+                        res.Add(lt.Concat(rt).ToList());
+                return res;
+            default:
+                return new();
+        }
+    }
+
+    private static List<List<DnfLit>> CleanDnfTerms(List<List<DnfLit>> terms)
+    {
+        var result = new List<List<DnfLit>>();
+        var seen = new HashSet<string>();
+
+        foreach (var t in terms)
+        {
+            if (t.Any(l => l.ConstVal == false)) continue;
+            var filtered = t.Where(l => l.ConstVal != true).Distinct().OrderBy(l => l.SortKey(), StringComparer.Ordinal).ToList();
+            var pos = filtered.Where(l => !l.IsNegated && l.VarName != null).Select(l => l.VarName!).ToHashSet();
+            var neg = filtered.Where(l => l.IsNegated && l.VarName != null).Select(l => l.VarName!).ToHashSet();
+            if (pos.Overlaps(neg)) continue; // p ∧ ¬p = 0
+
+            if (filtered.Count == 0)
+                return new() { new() { new DnfLit(null, false, true) } }; // tautological term = 1
+
+            var key = string.Join("&", filtered.Select(l => l.SortKey()));
+            if (seen.Add(key)) result.Add(filtered);
+        }
+
+        return result.Count == 0
+            ? new() { new() { new DnfLit(null, false, false) } }
+            : result.OrderBy(t => string.Join("&", t.Select(l => l.SortKey())), StringComparer.Ordinal).ToList();
+    }
+
+    private static List<List<DnfLit>> ReduceDnfTerms(List<List<DnfLit>> terms)
+    {
+        var curr = terms.Select(t => t.ToList()).ToList();
+        bool changed = true;
+        while (changed)
+        {
+            changed = false;
+
+            // 1. Complementary factoring: (A ∧ p) ∨ (A ∧ ¬p) => A
+            for (int i = 0; i < curr.Count && !changed; i++)
+            {
+                for (int j = i + 1; j < curr.Count && !changed; j++)
+                {
+                    if (curr[i].Count != curr[j].Count) continue;
+                    var diffI = curr[i].Except(curr[j]).ToList();
+                    var diffJ = curr[j].Except(curr[i]).ToList();
+                    if (diffI.Count == 1 && diffJ.Count == 1
+                        && diffI[0].VarName != null && diffI[0].VarName == diffJ[0].VarName
+                        && diffI[0].IsNegated != diffJ[0].IsNegated)
+                    {
+                        var merged = curr[i].Intersect(curr[j]).OrderBy(l => l.SortKey(), StringComparer.Ordinal).ToList();
+                        curr.RemoveAt(j);
+                        curr.RemoveAt(i);
+                        if (merged.Count == 0)
+                            return new() { new() { new DnfLit(null, false, true) } };
+                        curr.Add(merged);
+                        changed = true;
+                    }
+                }
+            }
+
+            // 2. Absorption: A ∨ (A ∧ B) => A
+            for (int i = 0; i < curr.Count && !changed; i++)
+            {
+                var setI = curr[i].ToHashSet();
+                for (int j = 0; j < curr.Count; j++)
+                {
+                    if (i != j && setI.Count <= curr[j].Count && setI.IsSubsetOf(curr[j]))
+                    {
+                        curr.RemoveAt(j);
+                        changed = true;
+                        break;
+                    }
+                }
+            }
+        }
+
+        return curr.OrderBy(t => string.Join("&", t.Select(l => l.SortKey())), StringComparer.Ordinal).ToList();
+    }
+
+    private static LogicExpr BuildExprFromDnfTerms(List<List<DnfLit>> terms)
+    {
+        if (terms.Count == 0) return new LogicConst(false);
+        var termExprs = terms.Select(t =>
+            t.Count == 0
+                ? new LogicConst(true)
+                : t.Select(l => l.ToExpr()).Aggregate((a, b) => new LogicBinary(BinaryLogicOp.And, a, b)));
+        return termExprs.Aggregate((a, b) => new LogicBinary(BinaryLogicOp.Or, a, b));
+    }
+
+    private static LogicExpr? BuildCanonicalDnfExpr(LogicExpr expr, List<string> vars)
+    {
+        if (vars.Count == 0 || vars.Count > 4) return null;
+        int total = 1 << vars.Count;
+        var env = new Dictionary<string, bool>();
+        var terms = new List<List<DnfLit>>();
+        for (int mask = 0; mask < total; mask++)
+        {
+            for (int j = 0; j < vars.Count; j++)
+                env[vars[j]] = ((mask >> (vars.Count - 1 - j)) & 1) == 1;
+            if (expr.Evaluate(env))
+            {
+                terms.Add(vars.Select(v => new DnfLit(v, !env[v], null)).ToList());
+            }
+        }
+        return BuildExprFromDnfTerms(terms);
     }
 
     private static LogicExpr PushNegations(LogicExpr e) => e switch

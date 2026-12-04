@@ -74,7 +74,8 @@ if (args.Contains("--self-test"))
                 && res.Method3DirectProof.Steps.Count >= 3
                 && res.Method3DirectProof.Steps.All(s => s.Z3Verified)
                 && (expTaut || res.Counterexample != null);
-            Console.WriteLine($"[{(ok ? "PASS" : "FAIL")}] {p.Id,-5} | taut={res.IsTautology,-5} | vars={res.Variables.Count} | steps={res.Method3DirectProof.Steps.Count,2} | {p.Formula}");
+            bool hasFallback = res.Method3DirectProof.Steps.Any(s => s.RuleShort == "KRZ / Z3" && res.StatementKind == "Equality");
+            Console.WriteLine($"[{(ok ? "PASS" : "FAIL")}] {p.Id,-5} | taut={res.IsTautology,-5} | vars={res.Variables.Count} | steps={res.Method3DirectProof.Steps.Count,2}{(hasFallback ? " | !!FALLBACK!!" : "")} | {p.Formula}");
             if (!ok) { failed++; Console.WriteLine($"   ERROR: {res.Error} | {res.Method3DirectProof.Summary}"); }
         }
         else
@@ -116,7 +117,8 @@ if (args.Contains("--self-test"))
                 && res.Method2Venn.Supported
                 && res.Method3DirectProof.Steps.Count >= 3
                 && res.Method3DirectProof.Steps.All(s => s.Z3Verified);
-            Console.WriteLine($"[{(ok ? "PASS" : "FAIL")}] {r.Id,-7} | taut={res.IsTautology,-5} | steps={res.Method3DirectProof.Steps.Count,2} | {r.Formula}");
+            bool hasFallback = res.Method3DirectProof.Steps.Any(s => s.RuleShort == "KRZ / Z3" && res.StatementKind == "Equality");
+            Console.WriteLine($"[{(ok ? "PASS" : "FAIL")}] {r.Id,-7} | taut={res.IsTautology,-5} | steps={res.Method3DirectProof.Steps.Count,2}{(hasFallback ? " | !!FALLBACK!!" : "")} | {r.Formula}");
             if (!ok) { failed++; Console.WriteLine($"   ERROR: {res.Error}"); }
         }
         else
