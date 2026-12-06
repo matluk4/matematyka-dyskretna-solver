@@ -190,7 +190,7 @@
             <div class="method-header">
               <span class="method-num">Metoda 2</span>
               <h3>Diagramy Venna (DV) — {{ setResult.method2Venn.variableCount }} {{ setResult.method2Venn.variableCount
-                === 1 ? 'zbiór' : (setResult.method2Venn.variableCount < 5 ? 'zbiory' : 'zbiorów' ) }}</h3>
+                === 1 ? 'zbiór' : (setResult.method2Venn.variableCount &lt; 5 ? 'zbiory' : 'zbiorów' ) }}</h3>
                   <div class="venn-controls" v-if="setResult.method2Venn.supported">
                     <label class="toggle-label">
                       <input type="checkbox" v-model="vennHatchMode" />
@@ -418,8 +418,7 @@
             :class="krzResult.isTautology ? 'verdict-true' : (krzResult.classification === 'Contradiction' ? 'verdict-false' : 'verdict-warn')">
             <div class="verdict-main">
               <div class="verdict-badge">
-                {{ krzResult.isTautology ? '✓ TAUTOLOGIA' : (krzResult.classification === 'Contradiction' ? '⊥
-                SPRZECZNOŚĆ' : '⚠ SPEŁNIALNA') }}
+                {{ krzResult.isTautology ? '✓ TAUTOLOGIA' : (krzResult.classification === 'Contradiction' ? '⊥ SPRZECZNOŚĆ' : '⚠ SPEŁNIALNA') }}
               </div>
               <div>
                 <div class="verdict-formula">{{ krzResult.normalizedFormula }}</div>
