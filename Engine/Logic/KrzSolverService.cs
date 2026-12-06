@@ -199,36 +199,41 @@ public sealed class KrzSolverService
         foreach (var s in stepsNpk)
             stepsNpa.Add(s with { StepNumber = stepNpa++ });
 
-        // 4A. Distribute OR over AND — ONE distributivity step at a time!
+        // 4A. Smart human-like reduction & distribution to NPKA:
+        // Before blind distribution, simplify using absorption (p ∨ (p ∧ q) ⇔ p), contradiction (p ∧ ¬p ⇔ 0),
+        // excluded middle (p ∨ ¬p ⇔ 1), and always distribute the simplest conjunction against literals first!
         var cnfCurr = curr;
         guard = 0;
-        while (guard++ < 20 && TryStepDistributeOrOverAnd(cnfCurr, out var next4, out var exp4))
+        while (guard++ < 20)
         {
-            if (next4.CanonicalKey().Length > 380) break; // avoid visual explosion on huge formulas
-            bool ok = _z3.AreEquivalent(expr, next4);
-            stepsNpk.Add(new NpkaStep(stepNpk++, "Rozdzielność alternatywy (∨) względem koniunkcji (∧)", next4.Format(), exp4, ok));
-            cnfCurr = next4;
+            if (TryStepSmartSimplify(cnfCurr, out var simpNext, out var simpTitle, out var simpExp))
+            {
+                bool ok = _z3.AreEquivalent(expr, simpNext);
+                stepsNpk.Add(new NpkaStep(stepNpk++, simpTitle, simpNext.Format(), simpExp, ok));
+                cnfCurr = simpNext;
+                continue;
+            }
+            if (TryStepSmartDistributeOrOverAnd(cnfCurr, out var distNext, out var distExp))
+            {
+                if (distNext.CanonicalKey().Length > 340) break;
+                bool ok = _z3.AreEquivalent(expr, distNext);
+                stepsNpk.Add(new NpkaStep(stepNpk++, "Rozdzielność alternatywy (∨) względem koniunkcji (∧)", distNext.Format(), distExp, ok));
+                cnfCurr = distNext;
+                continue;
+            }
+            break;
         }
 
-        // Final clean NPKA clause form
-        var rawCnfClauses = ToCnfClauses(nnf);
-        var rawNpkExpr = BuildCnfExpr(rawCnfClauses);
-        string rawNpkFormatted = FormatCnfClauses(rawCnfClauses);
-        if (stepsNpk[^1].Formula != rawNpkFormatted)
-        {
-            bool npkOk = _z3.AreEquivalent(expr, rawNpkExpr);
-            stepsNpk.Add(new NpkaStep(stepNpk++, "Normalna Postać Koniunkcyjno-Alternatywna (NPKA)", rawNpkFormatted,
-                "Zapis końcowy jako koniunkcja klauzul alternatywnych (usunięto zbędne nawiasy dzięki łączności ∨ i ∧).", npkOk));
-        }
-
-        // 4A-bis. Simplify NPKA clauses (deduplication + subsumption)
+        // Final clean NPKA clause form (derived from the simplified cnfCurr!)
+        var rawCnfClauses = ToCnfClauses(cnfCurr);
         var cnfClauses = SimplifyClauses(rawCnfClauses);
-        if (FormatCnfClauses(cnfClauses) != rawNpkFormatted)
+        string finalNpkFormatted = FormatCnfClauses(cnfClauses);
+        if (stepsNpk[^1].Formula != finalNpkFormatted)
         {
-            var simpNpkExpr = BuildCnfExpr(cnfClauses);
-            bool simpOk = _z3.AreEquivalent(expr, simpNpkExpr);
-            stepsNpk.Add(new NpkaStep(stepNpk++, "Uproszczenie NPKA (deduplikacja i pochłanianie klauzul)", FormatCnfClauses(cnfClauses),
-                "Usunięto zduplikowane klauzule oraz klauzule pochłonięte: p ∧ (p ∨ q) ⇔ p.", simpOk));
+            var finalNpkExpr = BuildCnfExpr(cnfClauses);
+            bool npkOk = _z3.AreEquivalent(expr, finalNpkExpr);
+            stepsNpk.Add(new NpkaStep(stepNpk++, "Normalna Postać Koniunkcyjno-Alternatywna (NPKA)", finalNpkFormatted,
+                "Zapis końcowy jako koniunkcja klauzul alternatywnych (usunięto zbędne nawiasy dzięki łączności ∨ i ∧ oraz powtórzenia).", npkOk));
         }
 
         // Analyze NPKA clauses
@@ -423,42 +428,246 @@ public sealed class KrzSolverService
         return false;
     }
 
-    private static bool TryStepDistributeOrOverAnd(LogicExpr e, out LogicExpr next, out string explanation)
+    private static void FlattenOp(LogicExpr e, BinaryLogicOp op, List<LogicExpr> acc)
     {
-        if (e is LogicBinary b)
+        if (e is LogicBinary b && b.Op == op)
         {
-            // First try inside children (bottom-up keeps expressions smaller and cleaner!)
-            if (TryStepDistributeOrOverAnd(b.Left, out var nl, out explanation))
+            FlattenOp(b.Left, op, acc);
+            FlattenOp(b.Right, op, acc);
+        }
+        else
+        {
+            acc.Add(e);
+        }
+    }
+
+    private static LogicExpr RebuildOp(List<LogicExpr> terms, BinaryLogicOp op, bool emptyConst) =>
+        terms.Count == 0
+            ? new LogicConst(emptyConst)
+            : terms.Aggregate((a, b) => new LogicBinary(op, a, b));
+
+    private static bool IsComplementaryPair(LogicExpr a, LogicExpr b) =>
+        (a is LogicNot na && na.Inner.CanonicalKey() == b.CanonicalKey()) ||
+        (b is LogicNot nb && nb.Inner.CanonicalKey() == a.CanonicalKey());
+
+    private static bool TryStepSmartSimplify(LogicExpr e, out LogicExpr next, out string title, out string explanation)
+    {
+        if (e is LogicBinary { Op: BinaryLogicOp.Or } orNode)
+        {
+            var disjuncts = new List<LogicExpr>();
+            FlattenOp(orNode, BinaryLogicOp.Or, disjuncts);
+
+            // 1. Constant 1 in OR -> whole OR = 1 (domination)
+            if (disjuncts.Any(d => d is LogicConst { Value: true }))
             {
-                next = new LogicBinary(b.Op, nl, b.Right);
-                return true;
-            }
-            if (TryStepDistributeOrOverAnd(b.Right, out var nr, out explanation))
-            {
-                next = new LogicBinary(b.Op, b.Left, nr);
+                next = new LogicConst(true);
+                title = "Uproszczenie (element pochłaniający ∨)";
+                explanation = "Alternatywa zawierająca stałą 1 jest zawsze prawdziwa: α ∨ 1 ⇔ 1.";
                 return true;
             }
 
-            if (b.Op == BinaryLogicOp.Or)
+            // 2. Constant 0 in OR -> remove 0 (neutral element)
+            if (disjuncts.Any(d => d is LogicConst { Value: false }) && disjuncts.Count > 1)
             {
-                if (b.Right is LogicBinary { Op: BinaryLogicOp.And } ra)
+                var kept = disjuncts.Where(d => d is not LogicConst { Value: false }).ToList();
+                next = RebuildOp(kept, BinaryLogicOp.Or, false);
+                title = "Uproszczenie (element neutralny ∨)";
+                explanation = "Usunięto stałą 0 z alternatywy z prawa elementu neutralnego: α ∨ 0 ⇔ α.";
+                return true;
+            }
+
+            // 3. Excluded middle among disjuncts: p ∨ ¬p => 1
+            for (int i = 0; i < disjuncts.Count; i++)
+            {
+                for (int j = i + 1; j < disjuncts.Count; j++)
                 {
-                    next = new LogicBinary(BinaryLogicOp.And,
-                        new LogicBinary(BinaryLogicOp.Or, b.Left, ra.Left),
-                        new LogicBinary(BinaryLogicOp.Or, b.Left, ra.Right));
-                    explanation = $"Rozdzielono {b.Left.Format()} ∨ ({ra.Left.Format()} ∧ {ra.Right.Format()}) na ({b.Left.Format()} ∨ {ra.Left.Format()}) ∧ ({b.Left.Format()} ∨ {ra.Right.Format()}).";
-                    return true;
+                    if (IsComplementaryPair(disjuncts[i], disjuncts[j]))
+                    {
+                        next = new LogicConst(true);
+                        title = "Uproszczenie (prawo wyłączonego środka)";
+                        explanation = $"Zamieniono kolejność (przemienność/łączność ∨) i połączono {disjuncts[i].Format()} z {disjuncts[j].Format()}: ({disjuncts[i].Format()} ∨ {disjuncts[j].Format()}) ⇔ 1, a α ∨ 1 ⇔ 1.";
+                        return true;
+                    }
                 }
-                if (b.Left is LogicBinary { Op: BinaryLogicOp.And } la)
+            }
+
+            // 4. Duplicate disjuncts (idempotence: p ∨ p => p)
+            for (int i = 0; i < disjuncts.Count; i++)
+            {
+                for (int j = i + 1; j < disjuncts.Count; j++)
                 {
-                    next = new LogicBinary(BinaryLogicOp.And,
-                        new LogicBinary(BinaryLogicOp.Or, la.Left, b.Right),
-                        new LogicBinary(BinaryLogicOp.Or, la.Right, b.Right));
-                    explanation = $"Rozdzielono ({la.Left.Format()} ∧ {la.Right.Format()}) ∨ {b.Right.Format()} na ({la.Left.Format()} ∨ {b.Right.Format()}) ∧ ({la.Right.Format()} ∨ {b.Right.Format()}).";
+                    if (disjuncts[i].CanonicalKey() == disjuncts[j].CanonicalKey())
+                    {
+                        var dup = disjuncts[j].Format();
+                        disjuncts.RemoveAt(j);
+                        next = RebuildOp(disjuncts, BinaryLogicOp.Or, false);
+                        title = "Uproszczenie (idempotentność ∨)";
+                        explanation = $"Usunięto powtórzony składnik {dup} z prawa idempotentności: α ∨ α ⇔ α.";
+                        return true;
+                    }
+                }
+            }
+
+            // 5. Absorption across ANY order in OR: if disjunct A appears as a conjunct inside disjunct (A ∧ B), drop (A ∧ B)!
+            // Example: ((p ∧ ¬q) ∨ (q ∧ ¬p)) ∨ p ∨ ¬q -> p absorbs (p ∧ ¬q)!
+            for (int i = 0; i < disjuncts.Count; i++)
+            {
+                if (disjuncts[i] is not LogicBinary { Op: BinaryLogicOp.And }) continue;
+                var conjuncts = new List<LogicExpr>();
+                FlattenOp(disjuncts[i], BinaryLogicOp.And, conjuncts);
+
+                // First check if this conjunction itself contains a contradiction (q ∧ ¬q => 0)
+                for (int a = 0; a < conjuncts.Count; a++)
+                {
+                    for (int b = a + 1; b < conjuncts.Count; b++)
+                    {
+                        if (IsComplementaryPair(conjuncts[a], conjuncts[b]))
+                        {
+                            string dropped = disjuncts[i].Format();
+                            disjuncts.RemoveAt(i);
+                            next = RebuildOp(disjuncts, BinaryLogicOp.Or, false);
+                            title = "Uproszczenie (prawo sprzeczności)";
+                            explanation = $"Człon ({dropped}) zawiera parę sprzeczną ({conjuncts[a].Format()} ∧ {conjuncts[b].Format()}) ⇔ 0, więc znika z alternatywy (α ∨ 0 ⇔ α).";
+                            return true;
+                        }
+                    }
+                }
+
+                // Check absorption by any other disjunct (reordering via commutativity & associativity!)
+                foreach (var other in disjuncts)
+                {
+                    if (ReferenceEquals(other, disjuncts[i])) continue;
+                    string ok = other.CanonicalKey();
+                    if (conjuncts.Any(c => c.CanonicalKey() == ok))
+                    {
+                        string absorbed = disjuncts[i].Format();
+                        disjuncts.RemoveAt(i);
+                        next = RebuildOp(disjuncts, BinaryLogicOp.Or, false);
+                        title = "Uproszczenie (przemienność + prawo pochłaniania)";
+                        explanation = $"Połączono {other.Format()} z członem ({absorbed}) dzięki przemienności/łączności ∨ — z prawa pochłaniania α ∨ (α ∧ β) ⇔ α cały człon ({absorbed}) znika!";
+                        return true;
+                    }
+                }
+            }
+
+            // Recurse into children
+            for (int i = 0; i < disjuncts.Count; i++)
+            {
+                if (TryStepSmartSimplify(disjuncts[i], out var subNext, out title, out explanation))
+                {
+                    disjuncts[i] = subNext;
+                    next = RebuildOp(disjuncts, BinaryLogicOp.Or, false);
                     return true;
                 }
             }
         }
+        else if (e is LogicBinary { Op: BinaryLogicOp.And } andNode)
+        {
+            var conjuncts = new List<LogicExpr>();
+            FlattenOp(andNode, BinaryLogicOp.And, conjuncts);
+
+            if (conjuncts.Any(c => c is LogicConst { Value: false }))
+            {
+                next = new LogicConst(false);
+                title = "Uproszczenie (element pochłaniający ∧)";
+                explanation = "Koniunkcja zawierająca stałą 0 jest zawsze fałszywa: α ∧ 0 ⇔ 0.";
+                return true;
+            }
+            if (conjuncts.Any(c => c is LogicConst { Value: true }) && conjuncts.Count > 1)
+            {
+                var kept = conjuncts.Where(c => c is not LogicConst { Value: true }).ToList();
+                next = RebuildOp(kept, BinaryLogicOp.And, true);
+                title = "Uproszczenie (element neutralny ∧)";
+                explanation = "Usunięto stałą 1 (prawdziwą klauzulę) z koniunkcji: α ∧ 1 ⇔ α.";
+                return true;
+            }
+
+            // Contradiction inside AND: p ∧ ¬p => 0
+            for (int i = 0; i < conjuncts.Count; i++)
+            {
+                for (int j = i + 1; j < conjuncts.Count; j++)
+                {
+                    if (IsComplementaryPair(conjuncts[i], conjuncts[j]))
+                    {
+                        next = new LogicConst(false);
+                        title = "Uproszczenie (prawo sprzeczności)";
+                        explanation = $"Połączono {conjuncts[i].Format()} oraz {conjuncts[j].Format()}: ({conjuncts[i].Format()} ∧ {conjuncts[j].Format()}) ⇔ 0.";
+                        return true;
+                    }
+                }
+            }
+
+            // Recurse into children
+            for (int i = 0; i < conjuncts.Count; i++)
+            {
+                if (TryStepSmartSimplify(conjuncts[i], out var subNext, out title, out explanation))
+                {
+                    conjuncts[i] = subNext;
+                    next = RebuildOp(conjuncts, BinaryLogicOp.And, true);
+                    return true;
+                }
+            }
+        }
+
+        next = e; title = ""; explanation = "";
+        return false;
+    }
+
+    private static bool TryStepSmartDistributeOrOverAnd(LogicExpr e, out LogicExpr next, out string explanation)
+    {
+        if (e is LogicBinary { Op: BinaryLogicOp.And } andNode)
+        {
+            if (TryStepSmartDistributeOrOverAnd(andNode.Left, out var nl, out explanation))
+            {
+                next = new LogicBinary(BinaryLogicOp.And, nl, andNode.Right);
+                return true;
+            }
+            if (TryStepSmartDistributeOrOverAnd(andNode.Right, out var nr, out explanation))
+            {
+                next = new LogicBinary(BinaryLogicOp.And, andNode.Left, nr);
+                return true;
+            }
+            next = e; explanation = "";
+            return false;
+        }
+
+        if (e is LogicBinary { Op: BinaryLogicOp.Or } orNode)
+        {
+            // Flatten the OR into all top-level disjuncts so we can pick the SMARTEST order!
+            var disjuncts = new List<LogicExpr>();
+            FlattenOp(orNode, BinaryLogicOp.Or, disjuncts);
+
+            // Find all disjuncts that are ANDs (need distribution)
+            int bestAndIdx = -1;
+            int bestScore = int.MaxValue;
+            for (int i = 0; i < disjuncts.Count; i++)
+            {
+                if (disjuncts[i] is LogicBinary { Op: BinaryLogicOp.And })
+                {
+                    int sz = disjuncts[i].CanonicalKey().Length;
+                    if (sz < bestScore) { bestScore = sz; bestAndIdx = i; }
+                }
+            }
+
+            if (bestAndIdx >= 0)
+            {
+                var andTerm = (LogicBinary)disjuncts[bestAndIdx];
+                // Group all OTHER disjuncts (preferring literals!) into rest
+                var restTerms = new List<LogicExpr>();
+                for (int i = 0; i < disjuncts.Count; i++)
+                    if (i != bestAndIdx) restTerms.Add(disjuncts[i]);
+
+                // Put simple literals first in rest so it reads super cleanly
+                var restExpr = RebuildOp(restTerms, BinaryLogicOp.Or, false);
+
+                var leftBranch = new LogicBinary(BinaryLogicOp.Or, andTerm.Left, restExpr);
+                var rightBranch = new LogicBinary(BinaryLogicOp.Or, andTerm.Right, restExpr);
+                next = new LogicBinary(BinaryLogicOp.And, leftBranch, rightBranch);
+                explanation = $"Wybrano człon koniunkcyjny ({andTerm.Format()}) i rozdzielono go względem ({restExpr.Format()}) z prawa: (α ∧ β) ∨ γ ⇔ (α ∨ γ) ∧ (β ∨ γ).";
+                return true;
+            }
+        }
+
         next = e; explanation = "";
         return false;
     }
