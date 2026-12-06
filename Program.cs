@@ -1,4 +1,5 @@
 using DiscreteMathSolver.Engine.Logic;
+using DiscreteMathSolver.Engine.Ocr;
 using DiscreteMathSolver.Engine.Sets;
 using DiscreteMathSolver.Models;
 
@@ -15,6 +16,7 @@ builder.Services.AddSingleton<Z3Verifier>();
 builder.Services.AddSingleton<KrzSolverService>();
 builder.Services.AddSingleton<DirectProofEngine>();
 builder.Services.AddSingleton<SetSolverService>();
+builder.Services.AddSingleton<FormulaExtractorService>();
 
 var app = builder.Build();
 
@@ -45,6 +47,12 @@ app.MapPost("/api/solve/sets", (SolveRequest req, SetSolverService solver) =>
 app.MapPost("/api/solve/krz", (SolveRequest req, KrzSolverService solver) =>
 {
     var res = solver.Solve(req.Input ?? "");
+    return Results.Ok(res);
+});
+
+app.MapPost("/api/ocr/parse-text", (SolveRequest req, FormulaExtractorService extractor) =>
+{
+    var res = extractor.ExtractFromText(req.Input ?? "");
     return Results.Ok(res);
 });
 

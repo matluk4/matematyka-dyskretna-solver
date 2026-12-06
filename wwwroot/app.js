@@ -55,6 +55,16 @@ createApp({
       reviewDoneIds: JSON.parse(localStorage.getItem('md_review_done') || '[]'),
       lastSetFormulaForComparison: null,
 
+      // Local OCR / PDF state (100% keyless!)
+      ocrFile: null,
+      ocrPreviewUrl: null,
+      ocrRawText: '',
+      ocrProgressText: '',
+      isDraggingFile: false,
+      loadingOcr: false,
+      ocrAutoSolveSingle: true,
+      ocrResult: null,
+
       // Set Theory state
       setInput: 'A ∪ B = B ∪ A',
       loadingSets: false,
@@ -259,6 +269,11 @@ createApp({
       console.error('Init error:', e);
     }
     await this.solveSets();
+    window.addEventListener('paste', this.onGlobalPaste);
+  },
+
+  beforeUnmount() {
+    window.removeEventListener('paste', this.onGlobalPaste);
   },
 
   methods: {
@@ -330,6 +345,141 @@ createApp({
 
     returnToSetComparison() {
       this.activeTab = 'sets';
+    },
+
+    setOcrFile(file) {
+      if (!file) return;
+      if (this.ocrPreviewUrl) URL.revokeObjectURL(this.ocrPreviewUrl);
+      this.ocrFile = file;
+      this.ocrResult = null;
+      this.ocrProgressText = '';
+      this.ocrPreviewUrl = file.type && file.type.startsWith('image/') ? URL.createObjectURL(file) : null;
+    },
+
+    clearOcrFile() {
+      if (this.ocrPreviewUrl) URL.revokeObjectURL(this.ocrPreviewUrl);
+      this.ocrFile = null;
+      this.ocrPreviewUrl = null;
+      this.ocrResult = null;
+      this.ocrProgressText = '';
+      if (this.$refs.ocrFileInput) this.$refs.ocrFileInput.value = '';
+    },
+
+    onOcrFileChange(e) {
+      const f = e.target.files?.[0];
+      if (f) this.setOcrFile(f);
+    },
+
+    onOcrDrop(e) {
+      this.isDraggingFile = false;
+      const f = e.dataTransfer?.files?.[0];
+      if (f) this.setOcrFile(f);
+    },
+
+    onGlobalPaste(e) {
+      if (this.activeTab !== 'ocr') return;
+      const items = e.clipboardData?.items || [];
+      for (const item of items) {
+        if (item.kind === 'file') {
+          const f = item.getAsFile();
+          if (f) {
+            this.setOcrFile(f);
+            break;
+          }
+        }
+      }
+    },
+
+    async extractTextFromPdf(file) {
+      if (!window.pdfjsLib) throw new Error('Biblioteka PDF.js nie załadowała się.');
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+      const buf = await file.arrayBuffer();
+      const pdf = await window.pdfjsLib.getDocument({ data: buf }).promise;
+      let fullText = '';
+      for (let p = 1; p <= pdf.numPages; p++) {
+        this.ocrProgressText = `Czytam stronę PDF ${p} z ${pdf.numPages}...`;
+        const page = await pdf.getPage(p);
+        const content = await page.getTextContent();
+        let lastY = null;
+        let line = '';
+        for (const item of content.items) {
+          const y = Math.round(item.transform[5]);
+          if (lastY !== null && Math.abs(y - lastY) > 4) {
+            fullText += line.trim() + '\n';
+            line = '';
+          }
+          line += (line ? ' ' : '') + item.str;
+          lastY = y;
+        }
+        if (line.trim()) fullText += line.trim() + '\n';
+      }
+      return fullText;
+    },
+
+    async extractTextFromImage(file) {
+      if (!window.Tesseract) throw new Error('Biblioteka Tesseract.js nie załadowała się.');
+      this.ocrProgressText = 'Uruchamiam lokalny OCR (Tesseract.js)...';
+      const result = await window.Tesseract.recognize(file, 'eng+pol', {
+        logger: m => {
+          if (m.status === 'recognizing text') {
+            this.ocrProgressText = `Skanowanie tekstu ze zdjęcia: ${Math.round((m.progress || 0) * 100)}%`;
+          } else if (m.status) {
+            this.ocrProgressText = `Przygotowanie OCR: ${m.status}...`;
+          }
+        }
+      });
+      return result.data.text || '';
+    },
+
+    async runOcrExtract() {
+      if (!this.ocrFile) return;
+      this.loadingOcr = true;
+      this.ocrResult = null;
+      this.ocrProgressText = '';
+      try {
+        const isPdf = this.ocrFile.type === 'application/pdf' || this.ocrFile.name.toLowerCase().endsWith('.pdf');
+        const text = isPdf
+          ? await this.extractTextFromPdf(this.ocrFile)
+          : await this.extractTextFromImage(this.ocrFile);
+
+        this.ocrRawText = text.trim();
+        this.ocrProgressText = 'Analizuję formuły parserem C# + Z3...';
+        await this.parseOcrRawText();
+      } catch (e) {
+        this.ocrResult = { success: false, error: 'Błąd odczytu pliku: ' + e.message, tasks: [] };
+      } finally {
+        this.loadingOcr = false;
+        this.ocrProgressText = '';
+      }
+    },
+
+    async parseOcrRawText() {
+      if (!this.ocrRawText.trim()) return;
+      this.loadingOcr = true;
+      try {
+        const res = await fetch('/api/ocr/parse-text', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ input: this.ocrRawText })
+        });
+        this.ocrResult = await res.json();
+
+        if (this.ocrResult.success && this.ocrAutoSolveSingle && this.ocrResult.tasks.length === 1 && this.ocrResult.tasks[0].syntaxValid) {
+          this.solveOcrTask(this.ocrResult.tasks[0]);
+        }
+      } catch (e) {
+        this.ocrResult = { success: false, error: 'Błąd połączenia z serwerem: ' + e.message, tasks: [] };
+      } finally {
+        this.loadingOcr = false;
+      }
+    },
+
+    solveOcrTask(task) {
+      if (task.module === 'sets') {
+        this.runSetPreset(task.formula);
+      } else {
+        this.runKrzPreset(task.formula);
+      }
     },
 
     openPreset(p) {

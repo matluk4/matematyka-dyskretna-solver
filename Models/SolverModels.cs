@@ -218,3 +218,22 @@ public record PresetTask(
     string Formula,
     string? Note
 );
+
+// ===================== LOCAL OCR / PDF DTOs =====================
+
+public record OcrExtractedTask(
+    int Id,
+    string Module, // "sets" | "krz"
+    string Title,
+    string Formula,
+    string? Note,
+    bool SyntaxValid,
+    string? ParseError
+);
+
+public record OcrExtractResponse(
+    bool Success,
+    string? Error,
+    string Summary,
+    List<OcrExtractedTask> Tasks
+);

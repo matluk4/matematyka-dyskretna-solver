@@ -1,12 +1,16 @@
 <!DOCTYPE html>
 <html lang="pl">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Matematyka Dyskretna — Solver Z3 (Teoria Mnogości &amp; KRZ)</title>
-  <link rel="stylesheet" href="/styles.css?v=8" />
+  <link rel="stylesheet" href="/styles.css?v=10" />
   <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 </head>
+
 <body>
   <div id="app" v-cloak>
     <!-- Header -->
@@ -46,6 +50,10 @@
         <span class="nav-icon">📝</span> Zajęcia 4 (Zad. 18–26)
         <span class="nav-badge">{{ class4Tasks.length }}</span>
       </button>
+      <button class="nav-btn nav-btn-ocr" :class="{ active: activeTab === 'ocr' }" @click="activeTab = 'ocr'">
+        <span class="nav-icon">📷</span> Skaner Plików (PDF / Zdjęcie)
+        <span class="nav-badge">Bez AI / Bez klucza</span>
+      </button>
     </nav>
 
     <main class="container">
@@ -54,18 +62,12 @@
         <div class="input-card">
           <div class="input-header">
             <label for="setInput">Wpisz zadanie z teorii mnogości (równość, zawieranie lub implikację):</label>
-            <span class="hint">Obsługuje m.in. <code>A suma B = B suma A</code>, <code>A ∪ B = B ∪ A</code>, <code>(A \ B) ∪ C = ...</code>, <code>(A ⊂ B) ∧ (C ⊂ D) ⇒ A ∩ C ⊂ B ∩ D</code></span>
+            <span class="hint">Obsługuje m.in. <code>A suma B = B suma A</code>, <code>A ∪ B = B ∪ A</code>,
+              <code>(A \ B) ∪ C = ...</code>, <code>(A ⊂ B) ∧ (C ⊂ D) ⇒ A ∩ C ⊂ B ∩ D</code></span>
           </div>
           <div class="input-row">
-            <input
-              id="setInput"
-              ref="setInputEl"
-              v-model="setInput"
-              @keyup.enter="solveSets"
-              type="text"
-              placeholder="np. A ∪ B = B ∪ A  lub  (A ∪ B) \ C = (A \ C) ∪ (B \ C)"
-              autocomplete="off"
-            />
+            <input id="setInput" ref="setInputEl" v-model="setInput" @keyup.enter="solveSets" type="text"
+              placeholder="np. A ∪ B = B ∪ A  lub  (A ∪ B) \ C = (A \ C) ∪ (B \ C)" autocomplete="off" />
             <button class="btn-primary" @click="solveSets" :disabled="loadingSets">
               {{ loadingSets ? 'Rozwiązuję (Z3)...' : 'Rozwiąż na 3 metody' }}
             </button>
@@ -73,7 +75,8 @@
 
           <div class="symbol-bar">
             <span class="bar-label">Symbole:</span>
-            <button v-for="sym in setSymbols" :key="sym.val" class="sym-btn" @click="insertSymbol('sets', sym.val)" :title="sym.title">
+            <button v-for="sym in setSymbols" :key="sym.val" class="sym-btn" @click="insertSymbol('sets', sym.val)"
+              :title="sym.title">
               {{ sym.label }}
             </button>
             <span class="bar-sep"></span>
@@ -81,7 +84,8 @@
             <button class="quick-chip" @click="runSetPreset('A ∪ B = B ∪ A')">27.2</button>
             <button class="quick-chip" @click="runSetPreset('A ∩ (B ∪ C) = (A ∩ B) ∪ (A ∩ C)')">27.5</button>
             <button class="quick-chip" @click="runSetPreset('(A ∪ B) \\ C = (A \\ C) ∪ (B \\ C)')">28.1</button>
-            <button class="quick-chip" @click="runSetPreset('A \\ [B \\ (C \\ D)] = (A \\ B) ∪ [(A ∩ C) \\ D]')">28.7 (4 zb.)</button>
+            <button class="quick-chip" @click="runSetPreset('A \\ [B \\ (C \\ D)] = (A \\ B) ∪ [(A ∩ C) \\ D]')">28.7 (4
+              zb.)</button>
             <button class="quick-chip" @click="runSetPreset('(A ∪ B ∪ C) \\ (A ∪ B) = C')">29.4 (Fałsz)</button>
             <button class="quick-chip" @click="runSetPreset('(A ⊂ B) ∧ (C ⊂ D) ⇒ A ∩ C ⊂ B ∩ D')">30.1 (Impl.)</button>
           </div>
@@ -105,9 +109,11 @@
               </div>
             </div>
             <div class="z3-meta">
-              <div class="z3-tag">Solver Z3: <strong>{{ setResult.z3.status }}</strong> ({{ setResult.z3.elapsedMs }} ms)</div>
+              <div class="z3-tag">Solver Z3: <strong>{{ setResult.z3.status }}</strong> ({{ setResult.z3.elapsedMs }}
+                ms)</div>
               <div class="meta-actions">
-                <button v-if="setResult.equivalentKrzFormula" class="btn-switch-mode" @click="convertCurrentSetToKrz" :title="'Przelicz w KRZ: ' + setResult.equivalentKrzFormula">
+                <button v-if="setResult.equivalentKrzFormula" class="btn-switch-mode" @click="convertCurrentSetToKrz"
+                  :title="'Przelicz w KRZ: ' + setResult.equivalentKrzFormula">
                   🔄 Zobacz to samo w KRZ
                 </button>
                 <button class="btn-ghost" @click="showSetSmt = !showSetSmt">
@@ -124,7 +130,8 @@
             <h3>🔍 Kontrprzykład wyznaczony przez Z3</h3>
             <p class="ce-desc">{{ setResult.counterexample.elementExplanation }}</p>
             <div class="ce-sets">
-              <span class="ce-chip">Uniwersum: <strong>{{ setResult.counterexample.universeDescription }}</strong></span>
+              <span class="ce-chip">Uniwersum: <strong>{{ setResult.counterexample.universeDescription
+                  }}</strong></span>
               <span class="ce-chip" v-for="(val, key) in setResult.counterexample.concreteSets" :key="key">
                 {{ key }} = <strong>{{ val }}</strong>
               </span>
@@ -135,9 +142,11 @@
 
           <!-- Method Switcher (or All 3 View) -->
           <div class="method-tabs">
-            <button :class="{ active: setMethodView === 'all' }" @click="setMethodView = 'all'">Wszystkie 3 metody</button>
+            <button :class="{ active: setMethodView === 'all' }" @click="setMethodView = 'all'">Wszystkie 3
+              metody</button>
             <button :class="{ active: setMethodView === 'm1' }" @click="setMethodView = 'm1'">1. Tabela 0–1 (χ)</button>
-            <button :class="{ active: setMethodView === 'm2' }" @click="setMethodView = 'm2'">2. Diagramy Venna (DV)</button>
+            <button :class="{ active: setMethodView === 'm2' }" @click="setMethodView = 'm2'">2. Diagramy Venna
+              (DV)</button>
             <button :class="{ active: setMethodView === 'm3' }" @click="setMethodView = 'm3'">3. Metoda wprost</button>
           </div>
 
@@ -158,8 +167,10 @@
                   </tr>
                 </thead>
                 <tbody>
-                  <tr v-for="(row, rIdx) in setResult.method1TruthTable.rows" :key="rIdx" :class="{ 'row-mismatch': row.isCounterexample }">
-                    <td v-for="(val, cIdx) in row.values" :key="cIdx" :class="['col-' + setResult.method1TruthTable.columns[cIdx].role, val === 1 ? 'val-1' : 'val-0']">
+                  <tr v-for="(row, rIdx) in setResult.method1TruthTable.rows" :key="rIdx"
+                    :class="{ 'row-mismatch': row.isCounterexample }">
+                    <td v-for="(val, cIdx) in row.values" :key="cIdx"
+                      :class="['col-' + setResult.method1TruthTable.columns[cIdx].role, val === 1 ? 'val-1' : 'val-0']">
                       {{ val }}
                     </td>
                     <td class="col-status">
@@ -180,13 +191,14 @@
           <div v-show="setMethodView === 'all' || setMethodView === 'm2'" class="method-card">
             <div class="method-header">
               <span class="method-num">Metoda 2</span>
-              <h3>Diagramy Venna (DV) — {{ setResult.method2Venn.variableCount }} {{ setResult.method2Venn.variableCount === 1 ? 'zbiór' : (setResult.method2Venn.variableCount < 5 ? 'zbiory' : 'zbiorów') }}</h3>
-              <div class="venn-controls" v-if="setResult.method2Venn.supported">
-                <label class="toggle-label">
-                  <input type="checkbox" v-model="vennHatchMode" />
-                  Tryb kreskowania (jak na tablicy)
-                </label>
-              </div>
+              <h3>Diagramy Venna (DV) — {{ setResult.method2Venn.variableCount }} {{ setResult.method2Venn.variableCount
+                === 1 ? 'zbiór' : (setResult.method2Venn.variableCount < 5 ? 'zbiory' : 'zbiorów' ) }}</h3>
+                  <div class="venn-controls" v-if="setResult.method2Venn.supported">
+                    <label class="toggle-label">
+                      <input type="checkbox" v-model="vennHatchMode" />
+                      Tryb kreskowania (jak na tablicy)
+                    </label>
+                  </div>
             </div>
 
             <div v-if="!setResult.method2Venn.supported" class="info-box">
@@ -198,28 +210,29 @@
                 <!-- Left Side Diagram -->
                 <div class="venn-panel">
                   <div class="venn-panel-title">
-                    Lewa strona (L): <code>{{ activeLeftVennStep ? activeLeftVennStep.expression : setResult.method2Venn.leftLabel }}</code>
-                    <button v-if="activeLeftVennStep" class="btn-step-reset" @click="activeLeftVennStep = null">Pokaż wynik L</button>
+                    Lewa strona (L):
+                    <code>{{ activeLeftVennStep ? activeLeftVennStep.expression : setResult.method2Venn.leftLabel }}</code>
+                    <button v-if="activeLeftVennStep" class="btn-step-reset" @click="activeLeftVennStep = null">Pokaż
+                      wynik L</button>
                   </div>
-                  <div class="venn-svg-box" v-html="renderVennSvg(setResult.method2Venn, 'left', vennHatchMode, hoveredMask, activeLeftVennStep ? activeLeftVennStep.activeMasks : null)"
-                       @mousemove="onVennHover($event, setResult.method2Venn)"
-                       @mouseleave="hoveredMask = null"></div>
-                  <div class="venn-legend" v-if="vennHatchMode && setResult.method2Venn.leftSub1Label && !activeLeftVennStep">
+                  <div class="venn-svg-box"
+                    v-html="renderVennSvg(setResult.method2Venn, 'left', vennHatchMode, hoveredMask, activeLeftVennStep ? activeLeftVennStep.activeMasks : null)"
+                    @mousemove="onVennHover($event, setResult.method2Venn)" @mouseleave="hoveredMask = null"></div>
+                  <div class="venn-legend"
+                    v-if="vennHatchMode && setResult.method2Venn.leftSub1Label && !activeLeftVennStep">
                     <span><i class="swatch swatch-l"></i> Wynik L</span>
                     <span><i class="swatch swatch-s1"></i> {{ setResult.method2Venn.leftSub1Label }}</span>
-                    <span v-if="setResult.method2Venn.leftSub2Label"><i class="swatch swatch-s2"></i> {{ setResult.method2Venn.leftSub2Label }}</span>
+                    <span v-if="setResult.method2Venn.leftSub2Label"><i class="swatch swatch-s2"></i> {{
+                      setResult.method2Venn.leftSub2Label }}</span>
                   </div>
 
                   <!-- Kroki rysowania L -->
-                  <div class="venn-steps-box" v-if="setResult.method2Venn.leftSteps && setResult.method2Venn.leftSteps.length">
+                  <div class="venn-steps-box"
+                    v-if="setResult.method2Venn.leftSteps && setResult.method2Venn.leftSteps.length">
                     <div class="venn-steps-title">✏️ Jak narysować L krok po kroku (kliknij krok, aby podejrzeć):</div>
-                    <div
-                      v-for="st in setResult.method2Venn.leftSteps"
-                      :key="'L' + st.stepNumber"
-                      class="venn-step-item"
+                    <div v-for="st in setResult.method2Venn.leftSteps" :key="'L' + st.stepNumber" class="venn-step-item"
                       :class="{ active: activeLeftVennStep && activeLeftVennStep.stepNumber === st.stepNumber }"
-                      @click="toggleVennStep('left', st)"
-                    >
+                      @click="toggleVennStep('left', st)">
                       <div class="venn-step-head">
                         <span class="step-idx">{{ st.stepNumber }}</span>
                         <strong>{{ st.actionTitle }}</strong>
@@ -239,34 +252,37 @@
 
                 <!-- Equals / Not Equals Indicator -->
                 <div class="venn-center-op" :class="setResult.isTautology ? 'op-eq' : 'op-neq'">
-                  {{ setResult.statementKind === 'Equality' ? (setResult.isTautology ? '=' : '≠') : (setResult.isTautology ? '⊂' : '⊄') }}
+                  {{ setResult.statementKind === 'Equality' ? (setResult.isTautology ? '=' : '≠') :
+                  (setResult.isTautology ? '⊂' : '⊄') }}
                 </div>
 
                 <!-- Right Side Diagram -->
                 <div class="venn-panel">
                   <div class="venn-panel-title">
-                    Prawa strona (P): <code>{{ activeRightVennStep ? activeRightVennStep.expression : setResult.method2Venn.rightLabel }}</code>
-                    <button v-if="activeRightVennStep" class="btn-step-reset" @click="activeRightVennStep = null">Pokaż wynik P</button>
+                    Prawa strona (P):
+                    <code>{{ activeRightVennStep ? activeRightVennStep.expression : setResult.method2Venn.rightLabel }}</code>
+                    <button v-if="activeRightVennStep" class="btn-step-reset" @click="activeRightVennStep = null">Pokaż
+                      wynik P</button>
                   </div>
-                  <div class="venn-svg-box" v-html="renderVennSvg(setResult.method2Venn, 'right', vennHatchMode, hoveredMask, activeRightVennStep ? activeRightVennStep.activeMasks : null)"
-                       @mousemove="onVennHover($event, setResult.method2Venn)"
-                       @mouseleave="hoveredMask = null"></div>
-                  <div class="venn-legend" v-if="vennHatchMode && setResult.method2Venn.rightSub1Label && !activeRightVennStep">
+                  <div class="venn-svg-box"
+                    v-html="renderVennSvg(setResult.method2Venn, 'right', vennHatchMode, hoveredMask, activeRightVennStep ? activeRightVennStep.activeMasks : null)"
+                    @mousemove="onVennHover($event, setResult.method2Venn)" @mouseleave="hoveredMask = null"></div>
+                  <div class="venn-legend"
+                    v-if="vennHatchMode && setResult.method2Venn.rightSub1Label && !activeRightVennStep">
                     <span><i class="swatch swatch-r"></i> Wynik P</span>
                     <span><i class="swatch swatch-s1"></i> {{ setResult.method2Venn.rightSub1Label }}</span>
-                    <span v-if="setResult.method2Venn.rightSub2Label"><i class="swatch swatch-s2"></i> {{ setResult.method2Venn.rightSub2Label }}</span>
+                    <span v-if="setResult.method2Venn.rightSub2Label"><i class="swatch swatch-s2"></i> {{
+                      setResult.method2Venn.rightSub2Label }}</span>
                   </div>
 
                   <!-- Kroki rysowania P -->
-                  <div class="venn-steps-box" v-if="setResult.method2Venn.rightSteps && setResult.method2Venn.rightSteps.length">
+                  <div class="venn-steps-box"
+                    v-if="setResult.method2Venn.rightSteps && setResult.method2Venn.rightSteps.length">
                     <div class="venn-steps-title">✏️ Jak narysować P krok po kroku (kliknij krok, aby podejrzeć):</div>
-                    <div
-                      v-for="st in setResult.method2Venn.rightSteps"
-                      :key="'R' + st.stepNumber"
+                    <div v-for="st in setResult.method2Venn.rightSteps" :key="'R' + st.stepNumber"
                       class="venn-step-item"
                       :class="{ active: activeRightVennStep && activeRightVennStep.stepNumber === st.stepNumber }"
-                      @click="toggleVennStep('right', st)"
-                    >
+                      @click="toggleVennStep('right', st)">
                       <div class="venn-step-head">
                         <span class="step-idx">{{ st.stepNumber }}</span>
                         <strong>{{ st.actionTitle }}</strong>
@@ -289,12 +305,15 @@
               <div class="venn-inspector">
                 <template v-if="hoveredRegion">
                   <span>Region pod kursorem: <strong>{{ hoveredRegion.label }}</strong></span>
-                  <span class="pill" :class="hoveredRegion.inLeft ? 'pill-yes' : 'pill-no'">L: {{ hoveredRegion.inLeft ? 'TAK (1)' : 'NIE (0)' }}</span>
-                  <span class="pill" :class="hoveredRegion.inRight ? 'pill-yes' : 'pill-no'">P: {{ hoveredRegion.inRight ? 'TAK (1)' : 'NIE (0)' }}</span>
+                  <span class="pill" :class="hoveredRegion.inLeft ? 'pill-yes' : 'pill-no'">L: {{ hoveredRegion.inLeft ?
+                    'TAK (1)' : 'NIE (0)' }}</span>
+                  <span class="pill" :class="hoveredRegion.inRight ? 'pill-yes' : 'pill-no'">P: {{ hoveredRegion.inRight
+                    ? 'TAK (1)' : 'NIE (0)' }}</span>
                   <span v-if="hoveredRegion.isDifference" class="pill pill-diff">⚠ Różnica (Kontrprzykład)</span>
                 </template>
                 <template v-else>
-                  <span class="muted">Najedź kursorem na dowolny obszar diagramu Venna, aby sprawdzić jego przynależność do L i P.</span>
+                  <span class="muted">Najedź kursorem na dowolny obszar diagramu Venna, aby sprawdzić jego przynależność
+                    do L i P.</span>
                 </template>
               </div>
 
@@ -316,14 +335,10 @@
               <div class="npka-main">
                 <div class="proof-header-box">{{ setResult.method3DirectProof.header }}</div>
                 <div class="proof-steps">
-                  <div
-                    v-for="step in setResult.method3DirectProof.steps"
-                    :key="step.stepNumber"
+                  <div v-for="step in setResult.method3DirectProof.steps" :key="step.stepNumber"
                     class="proof-step proof-step-hoverable"
                     :class="{ 'proof-step-active': hoveredDirectLawId && hoveredDirectLawId === getDirectStepLawInfo(step).lawId }"
-                    @mouseenter="onDirectStepHover(step)"
-                    @mouseleave="onDirectStepLeave"
-                  >
+                    @mouseenter="onDirectStepHover(step)" @mouseleave="onDirectStepLeave">
                     <div class="step-idx">{{ step.stepNumber }}</div>
                     <div class="step-conn">{{ step.connector }}</div>
                     <div class="step-expr">{{ step.expression }}</div>
@@ -349,19 +364,11 @@
                   <p>Najedź na dowolny krok dowodu po lewej, aby podświetlić użyty wzór.</p>
                 </div>
 
-                <div
-                  v-for="group in directProofLawGroups"
-                  :key="group.id"
-                  class="law-group"
-                  :class="{ 'law-group-highlight': hoveredDirectGroupId === group.id }"
-                >
+                <div v-for="group in directProofLawGroups" :key="group.id" class="law-group"
+                  :class="{ 'law-group-highlight': hoveredDirectGroupId === group.id }">
                   <div class="law-group-title">{{ group.title }}</div>
-                  <div
-                    v-for="law in group.laws"
-                    :key="law.id"
-                    class="law-row"
-                    :class="{ 'law-row-highlight': hoveredDirectLawId === law.id }"
-                  >
+                  <div v-for="law in group.laws" :key="law.id" class="law-row"
+                    :class="{ 'law-row-highlight': hoveredDirectLawId === law.id }">
                     <code class="law-formula">{{ law.formula }}</code>
                     <span class="law-name">{{ law.name }}</span>
                   </div>
@@ -377,18 +384,13 @@
         <div class="input-card">
           <div class="input-header">
             <label for="krzInput">Wpisz formułę Klasycznego Rachunku Zdań (KRZ):</label>
-            <span class="hint">Obsługuje: <code>~ ¬ !</code> (negacja), <code>&amp; ∧</code> (koniunkcja), <code>| ∨</code> (alternatywa), <code>-&gt; ⇒</code> (implikacja), <code>&lt;-&gt; ⇔</code> (równoważność)</span>
+            <span class="hint">Obsługuje: <code>~ ¬ !</code> (negacja), <code>&amp; ∧</code> (koniunkcja),
+              <code>| ∨</code> (alternatywa), <code>-&gt; ⇒</code> (implikacja), <code>&lt;-&gt; ⇔</code>
+              (równoważność)</span>
           </div>
           <div class="input-row">
-            <input
-              id="krzInput"
-              ref="krzInputEl"
-              v-model="krzInput"
-              @keyup.enter="solveKrz"
-              type="text"
-              placeholder="np. ((p ⇒ q) ∧ p) ⇒ q  lub  (p -> q) <-> (~q -> ~p)"
-              autocomplete="off"
-            />
+            <input id="krzInput" ref="krzInputEl" v-model="krzInput" @keyup.enter="solveKrz" type="text"
+              placeholder="np. ((p ⇒ q) ∧ p) ⇒ q  lub  (p -> q) <-> (~q -> ~p)" autocomplete="off" />
             <button class="btn-primary" @click="solveKrz" :disabled="loadingKrz">
               {{ loadingKrz ? 'Rozwiązuję (Z3)...' : 'Rozwiąż na 3 metody' }}
             </button>
@@ -396,7 +398,8 @@
 
           <div class="symbol-bar">
             <span class="bar-label">Symbole:</span>
-            <button v-for="sym in krzSymbols" :key="sym.val" class="sym-btn" @click="insertSymbol('krz', sym.val)" :title="sym.title">
+            <button v-for="sym in krzSymbols" :key="sym.val" class="sym-btn" @click="insertSymbol('krz', sym.val)"
+              :title="sym.title">
               {{ sym.label }}
             </button>
             <span class="bar-sep"></span>
@@ -413,10 +416,12 @@
         </div>
 
         <div v-if="krzResult && krzResult.success" class="results-wrap">
-          <div class="verdict-card" :class="krzResult.isTautology ? 'verdict-true' : (krzResult.classification === 'Contradiction' ? 'verdict-false' : 'verdict-warn')">
+          <div class="verdict-card"
+            :class="krzResult.isTautology ? 'verdict-true' : (krzResult.classification === 'Contradiction' ? 'verdict-false' : 'verdict-warn')">
             <div class="verdict-main">
               <div class="verdict-badge">
-                {{ krzResult.isTautology ? '✓ TAUTOLOGIA' : (krzResult.classification === 'Contradiction' ? '⊥ SPRZECZNOŚĆ' : '⚠ SPEŁNIALNA') }}
+                {{ krzResult.isTautology ? '✓ TAUTOLOGIA' : (krzResult.classification === 'Contradiction' ? '⊥
+                SPRZECZNOŚĆ' : '⚠ SPEŁNIALNA') }}
               </div>
               <div>
                 <div class="verdict-formula">{{ krzResult.normalizedFormula }}</div>
@@ -425,7 +430,8 @@
               </div>
             </div>
             <div class="z3-meta">
-              <div class="z3-tag">Solver Z3: <strong>{{ krzResult.z3.status }}</strong> ({{ krzResult.z3.elapsedMs }} ms)</div>
+              <div class="z3-tag">Solver Z3: <strong>{{ krzResult.z3.status }}</strong> ({{ krzResult.z3.elapsedMs }}
+                ms)</div>
               <div class="meta-actions">
                 <button v-if="lastSetFormulaForComparison" class="btn-switch-mode" @click="returnToSetComparison">
                   ← Wróć do widoku TM ({{ lastSetFormulaForComparison }})
@@ -440,10 +446,12 @@
           <pre v-if="showKrzSmt" class="smt-box">{{ krzResult.z3.smtLib2 }}</pre>
 
           <div class="method-tabs">
-            <button :class="{ active: krzMethodView === 'all' }" @click="krzMethodView = 'all'">Wszystkie 3 metody</button>
+            <button :class="{ active: krzMethodView === 'all' }" @click="krzMethodView = 'all'">Wszystkie 3
+              metody</button>
             <button :class="{ active: krzMethodView === 'm1' }" @click="krzMethodView = 'm1'">1. Tabela 0–1</button>
             <button :class="{ active: krzMethodView === 'm2' }" @click="krzMethodView = 'm2'">2. Metoda NPKA</button>
-            <button :class="{ active: krzMethodView === 'm3' }" @click="krzMethodView = 'm3'">3. Metoda skrócona</button>
+            <button :class="{ active: krzMethodView === 'm3' }" @click="krzMethodView = 'm3'">3. Metoda
+              skrócona</button>
           </div>
 
           <!-- KRZ METHOD 1: TABELA 0-1 -->
@@ -462,8 +470,10 @@
                   </tr>
                 </thead>
                 <tbody>
-                  <tr v-for="(row, rIdx) in krzResult.method1TruthTable.rows" :key="rIdx" :class="{ 'row-mismatch': !row.formulaValue }">
-                    <td v-for="(val, cIdx) in row.values" :key="cIdx" :class="['col-' + krzResult.method1TruthTable.columns[cIdx].role, val === 1 ? 'val-1' : 'val-0']">
+                  <tr v-for="(row, rIdx) in krzResult.method1TruthTable.rows" :key="rIdx"
+                    :class="{ 'row-mismatch': !row.formulaValue }">
+                    <td v-for="(val, cIdx) in row.values" :key="cIdx"
+                      :class="['col-' + krzResult.method1TruthTable.columns[cIdx].role, val === 1 ? 'val-1' : 'val-0']">
                       {{ val }}
                     </td>
                   </tr>
@@ -488,14 +498,10 @@
                 <div class="npka-panel">
                   <h4>Sprowadzenie do NPKA (koniunkcja alternatyw)</h4>
                   <div class="proof-steps compact">
-                    <div
-                      v-for="s in krzResult.method2Npka.stepsToNpk"
-                      :key="s.stepNumber"
-                      class="npka-step"
+                    <div v-for="s in krzResult.method2Npka.stepsToNpk" :key="s.stepNumber" class="npka-step"
                       :class="{ 'npka-step-active': hoveredNpkaLawGroup && hoveredNpkaLawGroup === getStepLawGroup(s.title) }"
                       @mouseenter="hoveredNpkaLawGroup = getStepLawGroup(s.title)"
-                      @mouseleave="hoveredNpkaLawGroup = null"
-                    >
+                      @mouseleave="hoveredNpkaLawGroup = null">
                       <div class="npka-step-head">
                         <span class="step-idx">{{ s.stepNumber }}</span>
                         <strong>{{ s.title }}</strong>
@@ -509,9 +515,12 @@
                     <span class="canon-label">Pełna (kanoniczna) NPKA:</span>
                     <code>{{ krzResult.method2Npka.canonicalNpkFormula }}</code>
                   </div>
-                  <div class="clause-list" @mouseenter="hoveredNpkaLawGroup = 'simplify'" @mouseleave="hoveredNpkaLawGroup = null">
-                    <div class="clause-title">Analiza klauzul NPKA (test tautologii — czy w każdym nawiasie jest p ∨ ¬p):</div>
-                    <div v-for="(c, i) in krzResult.method2Npka.npkClauses" :key="i" class="clause-item" :class="c.isTautologicalOrContradictory ? 'cl-ok' : 'cl-bad'">
+                  <div class="clause-list" @mouseenter="hoveredNpkaLawGroup = 'simplify'"
+                    @mouseleave="hoveredNpkaLawGroup = null">
+                    <div class="clause-title">Analiza klauzul NPKA (test tautologii — czy w każdym nawiasie jest p ∨
+                      ¬p):</div>
+                    <div v-for="(c, i) in krzResult.method2Npka.npkClauses" :key="i" class="clause-item"
+                      :class="c.isTautologicalOrContradictory ? 'cl-ok' : 'cl-bad'">
                       <code>({{ c.clauseText }})</code>
                       <span>{{ c.detail }}</span>
                     </div>
@@ -529,12 +538,8 @@
                   <p>Najedź na dowolny krok po lewej, aby podświetlić użyte prawo.</p>
                 </div>
 
-                <div
-                  v-for="group in npkaLawGroups"
-                  :key="group.id"
-                  class="law-group"
-                  :class="{ 'law-group-highlight': hoveredNpkaLawGroup === group.id }"
-                >
+                <div v-for="group in npkaLawGroups" :key="group.id" class="law-group"
+                  :class="{ 'law-group-highlight': hoveredNpkaLawGroup === group.id }">
                   <div class="law-group-title">{{ group.title }}</div>
                   <div v-for="(law, idx) in group.laws" :key="idx" class="law-row">
                     <code class="law-formula">{{ law.formula }}</code>
@@ -545,9 +550,13 @@
                 <div class="law-tip">
                   <strong>💡 Złota zasada NPKA na kolokwium:</strong>
                   <ul>
-                    <li><strong>NPKA</strong> to <strong>koniunkcja (<code>∧</code>)</strong> nawiasów, wewnątrz których są same <strong>alternatywy (<code>∨</code>)</strong> zmiennych i ich negacji.</li>
-                    <li>Formuła jest <strong>TAUTOLOGIĄ</strong> wtedy i tylko wtedy, gdy <em>każdy</em> nawias zawiera parę <code>p ∨ ¬p</code> (lub stałą <code>1</code>).</li>
-                    <li>Jeśli jakiś nawias nie ma pary <code>p ∨ ¬p</code> — wyzerowanie go daje od razu <strong>kontrprzykład</strong>!</li>
+                    <li><strong>NPKA</strong> to <strong>koniunkcja (<code>∧</code>)</strong> nawiasów, wewnątrz których
+                      są same <strong>alternatywy (<code>∨</code>)</strong> zmiennych i ich negacji.</li>
+                    <li>Formuła jest <strong>TAUTOLOGIĄ</strong> wtedy i tylko wtedy, gdy <em>każdy</em> nawias zawiera
+                      parę <code>p ∨ ¬p</code> (lub stałą <code>1</code>).</li>
+                    <li>Jeśli jakiś nawias nie ma pary <code>p ∨ ¬p</code> — wyzerowanie go daje od razu
+                      <strong>kontrprzykład</strong>!
+                    </li>
                   </ul>
                 </div>
               </aside>
@@ -563,8 +572,8 @@
             <div class="proof-header-box">{{ krzResult.method3ShortMethod.initialAssumption }}</div>
 
             <div class="branches-grid">
-              <div v-for="br in krzResult.method3ShortMethod.branches" :key="br.branchId"
-                   class="branch-card" :class="br.hasContradiction ? 'branch-contra' : 'branch-sat'">
+              <div v-for="br in krzResult.method3ShortMethod.branches" :key="br.branchId" class="branch-card"
+                :class="br.hasContradiction ? 'branch-contra' : 'branch-sat'">
                 <div class="branch-head">
                   <strong>{{ br.title }}</strong>
                   <span class="branch-badge">{{ br.outcome }}</span>
@@ -610,7 +619,8 @@
               <div class="preset-title">{{ p.title }}</div>
               <div class="preset-actions" v-if="p.module === 'sets'">
                 <button class="mini-btn mini-tm" @click.stop="openPreset(p)">TM (Venn • Wprost)</button>
-                <button class="mini-btn mini-krz" @click.stop="openSetPresetAsKrz(p)">🔄 Jako KRZ (NPKA • Skrócona)</button>
+                <button class="mini-btn mini-krz" @click.stop="openSetPresetAsKrz(p)">🔄 Jako KRZ (NPKA •
+                  Skrócona)</button>
               </div>
             </div>
           </div>
@@ -621,12 +631,15 @@
         <div class="review-header-card">
           <div>
             <h2>🎯 Powtórka do kolokwium — pełny zestaw (8 KRZ + 16 TTM)</h2>
-            <p>Kliknij dowolne zadanie, aby otworzyć pełne rozwiązanie na 3 metody (z krokami rysowania Venna, ściągawkami praw i weryfikacją Z3). Możesz odhaczać przerobione zadania!</p>
+            <p>Kliknij dowolne zadanie, aby otworzyć pełne rozwiązanie na 3 metody (z krokami rysowania Venna,
+              ściągawkami praw i weryfikacją Z3). Możesz odhaczać przerobione zadania!</p>
           </div>
           <div class="review-progress-box">
-            <div class="review-progress-text">Przerobiono: <strong>{{ reviewDoneCount }} / {{ reviewTasks.length }}</strong></div>
+            <div class="review-progress-text">Przerobiono: <strong>{{ reviewDoneCount }} / {{ reviewTasks.length
+                }}</strong></div>
             <div class="review-progress-bar">
-              <div class="review-progress-fill" :style="{ width: (reviewTasks.length ? (reviewDoneCount / reviewTasks.length * 100) : 0) + '%' }"></div>
+              <div class="review-progress-fill"
+                :style="{ width: (reviewTasks.length ? (reviewDoneCount / reviewTasks.length * 100) : 0) + '%' }"></div>
             </div>
             <button v-if="reviewDoneCount > 0" class="btn-ghost" @click="resetReviewProgress">Wyczyść postęp</button>
           </div>
@@ -635,7 +648,8 @@
         <div v-for="(items, category) in groupedReviewTasks" :key="category" class="preset-group">
           <h3>{{ category }}</h3>
           <div class="preset-grid">
-            <div v-for="p in items" :key="p.id" class="preset-card review-card" :class="{ 'review-done': isReviewDone(p.id) }" @click="openPreset(p)">
+            <div v-for="p in items" :key="p.id" class="preset-card review-card"
+              :class="{ 'review-done': isReviewDone(p.id) }" @click="openPreset(p)">
               <div class="preset-top">
                 <span class="preset-id">{{ p.id }}</span>
                 <div class="review-top-right">
@@ -650,7 +664,8 @@
               <div class="preset-title">{{ p.title }}</div>
               <div class="preset-actions" v-if="p.module === 'sets'">
                 <button class="mini-btn mini-tm" @click.stop="openPreset(p)">TM (Venn • Wprost)</button>
-                <button class="mini-btn mini-krz" @click.stop="openSetPresetAsKrz(p)">🔄 Jako KRZ (NPKA • Skrócona)</button>
+                <button class="mini-btn mini-krz" @click.stop="openSetPresetAsKrz(p)">🔄 Jako KRZ (NPKA •
+                  Skrócona)</button>
               </div>
             </div>
           </div>
@@ -662,14 +677,18 @@
         <div class="review-header-card class4-header">
           <div>
             <h2>📝 Zajęcia 4 — Logika KRZ (Zadania 18, 20, 21, 22, 23, 24, 25, 26)</h2>
-            <p>Kompletna lista zadań z pliku ćwiczeniowego z logiki KRZ. Kliknij dowolny podpunkt, aby zobaczyć pełne rozwiązanie wszystkimi 3 metodami (Tabela 0–1, NPKA + ściągawka, Metoda skrócona + Z3).</p>
+            <p>Kompletna lista zadań z pliku ćwiczeniowego z logiki KRZ. Kliknij dowolny podpunkt, aby zobaczyć pełne
+              rozwiązanie wszystkimi 3 metodami (Tabela 0–1, NPKA + ściągawka, Metoda skrócona + Z3).</p>
           </div>
         </div>
 
         <div class="class4-tip-box">
           <strong>🕵️ Podsumowanie Zadania 26 (Raport młodego aspiranta):</strong>
-          Oznaczenia: <code>s</code> = świadek był zastraszony, <code>h</code> = Henry popełnił samobójstwo, <code>t</code> = testament odnaleziono.
-          Z raportu wynika logicznie: <strong>1) Świadek NIE był zastraszony (¬s = Tautologia)</strong>, <strong>2) Henry popełnił samobójstwo (h = Tautologia)</strong>, <strong>3) O testamencie NIE da się rozstrzygnąć (t nie wynika jednoznacznie)</strong> — kliknij podpunkty 26.1–26.3 poniżej, aby zobaczyć dowody!
+          Oznaczenia: <code>s</code> = świadek był zastraszony, <code>h</code> = Henry popełnił samobójstwo,
+          <code>t</code> = testament odnaleziono.
+          Z raportu wynika logicznie: <strong>1) Świadek NIE był zastraszony (¬s = Tautologia)</strong>, <strong>2)
+            Henry popełnił samobójstwo (h = Tautologia)</strong>, <strong>3) O testamencie NIE da się rozstrzygnąć (t
+            nie wynika jednoznacznie)</strong> — kliknij podpunkty 26.1–26.3 poniżej, aby zobaczyć dowody!
         </div>
 
         <div v-for="(items, category) in groupedClass4Tasks" :key="category" class="preset-group">
@@ -686,9 +705,121 @@
           </div>
         </div>
       </section>
+      <!-- ==================== MODULE 6: SKANER PLIKÓW (PDF / ZDJĘCIE — 100% LOKALNIE BEZ KLUCZA API) ==================== -->
+      <section v-show="activeTab === 'ocr'" class="module-section">
+        <div class="review-header-card ocr-header">
+          <div>
+            <h2>📷 Skaner Plików — PDF, Zdjęcie lub Wklejony tekst (100% bez kluczy API!)</h2>
+            <p>
+              <strong>Działa całkowicie lokalnie i za darmo:</strong> pliki <strong>PDF</strong> czyta wbudowany silnik <code>PDF.js</code> (idealnie rozpoznaje nawet symbole z list zadań UAM!), <strong>zdjęcia/screeny</strong> skanuje lokalny OCR <code>Tesseract.js</code> w przeglądarce, a nasz parser C# + <strong>Z3</strong> automatycznie rozpoznaje TM/KRZ i rozwiązuje wszystko na 3 metody.
+            </p>
+          </div>
+          <div class="ocr-key-status">
+            <span class="pill pill-yes">✓ 100% lokalnie • Bez klucza API</span>
+          </div>
+        </div>
+
+        <div class="input-card">
+          <div
+            class="dropzone"
+            :class="{ 'dropzone-active': isDraggingFile }"
+            @dragover.prevent="isDraggingFile = true"
+            @dragleave.prevent="isDraggingFile = false"
+            @drop.prevent="onOcrDrop"
+            @click="$refs.ocrFileInput.click()"
+          >
+            <input
+              ref="ocrFileInput"
+              type="file"
+              accept="image/*,application/pdf"
+              style="display:none"
+              @change="onOcrFileChange"
+            />
+            <div v-if="!ocrFile" class="dropzone-empty">
+              <div class="dz-icon">📄📸</div>
+              <div class="dz-title">Kliknij, przeciągnij plik <strong>PDF / zdjęcie</strong> tutaj albo wklej screena (<code>Cmd+V</code>)</div>
+              <div class="dz-sub">PDF-y z zadaniami odczytują się w ułamku sekundy z ~100% dokładnością • Zdjęcia skanuje lokalny Tesseract OCR</div>
+            </div>
+            <div v-else class="dropzone-preview" @click.stop>
+              <img v-if="ocrPreviewUrl" :src="ocrPreviewUrl" alt="Podgląd zadania" class="ocr-thumb" />
+              <div v-else class="ocr-pdf-badge">📄 PDF</div>
+              <div class="ocr-file-info">
+                <strong>{{ ocrFile.name }}</strong>
+                <span class="muted">{{ (ocrFile.size / 1024).toFixed(1) }} KB • {{ ocrFile.type || 'plik' }}</span>
+                <div v-if="ocrProgressText" class="ocr-progress">{{ ocrProgressText }}</div>
+                <div class="ocr-file-actions">
+                  <button class="btn-primary" @click="runOcrExtract" :disabled="loadingOcr">
+                    {{ loadingOcr ? 'Odczytuję plik...' : '🔍 Odczytaj zadania (PDF / OCR)' }}
+                  </button>
+                  <button class="btn-ghost" @click="clearOcrFile" :disabled="loadingOcr">Zmień plik</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="ocr-raw-box">
+            <label for="ocrRawText">Lub wklej / popraw odczytany tekst z PDF / Worda / zdjęcia (każde zadanie w nowej linii):</label>
+            <textarea
+              id="ocrRawText"
+              v-model="ocrRawText"
+              rows="4"
+              placeholder="Możesz tu wkleić całą listę zadań skopiowaną z PDF-a (nawet z symbolami ∪ ∩ ⇒ ⇔ lub krzakami z PDF-a UAM) i kliknąć przycisk poniżej..."
+            ></textarea>
+            <div class="ocr-raw-actions">
+              <button class="btn-primary" @click="parseOcrRawText" :disabled="loadingOcr || !ocrRawText.trim()">
+                ⚡ Wyłuskaj zadania z tekstu
+              </button>
+              <label class="toggle-label">
+                <input type="checkbox" v-model="ocrAutoSolveSingle" />
+                Jeśli wykryto 1 zadanie, od razu rozwiąż w Z3
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div v-if="ocrResult && !ocrResult.success" class="alert-error">
+          <strong>Uwaga:</strong> {{ ocrResult.error }}
+        </div>
+
+        <div v-if="ocrResult && ocrResult.success" class="results-wrap">
+          <div class="ocr-summary-box">
+            <strong>✅ Wykryto {{ ocrResult.tasks.length }} {{ ocrResult.tasks.length === 1 ? 'zadanie' : 'zadań' }}:</strong>
+            <span>{{ ocrResult.summary }}</span>
+          </div>
+
+          <div class="ocr-tasks-list">
+            <div v-for="t in ocrResult.tasks" :key="t.id" class="ocr-task-card">
+              <div class="ocr-task-head">
+                <span class="preset-id">#{{ t.id }} • {{ t.title }}</span>
+                <span class="pill" :class="t.module === 'sets' ? 'pill-tm' : 'pill-krz'">
+                  {{ t.module === 'sets' ? 'Teoria Mnogości (TM)' : 'Logika KRZ' }}
+                </span>
+                <span class="pill" :class="t.syntaxValid ? 'pill-yes' : 'pill-diff'">
+                  {{ t.syntaxValid ? '✓ Parser Z3: OK' : '⚠ Popraw znak przed rozwiązaniem' }}
+                </span>
+              </div>
+
+              <div class="ocr-edit-row">
+                <input v-model="t.formula" type="text" class="ocr-formula-input" />
+                <select v-model="t.module" class="ocr-mod-select">
+                  <option value="sets">Teoria Mnogości (TM)</option>
+                  <option value="krz">Logika KRZ</option>
+                </select>
+                <button class="btn-primary" @click="solveOcrTask(t)">
+                  Rozwiąż (Z3 — 3 metody)
+                </button>
+              </div>
+
+              <div v-if="t.note" class="ocr-task-note">💡 {{ t.note }}</div>
+              <div v-if="t.parseError" class="ocr-parse-err">Uwaga parsera: {{ t.parseError }}</div>
+            </div>
+          </div>
+        </div>
+      </section>
     </main>
   </div>
 
-  <script src="/app.js?v=8"></script>
+  <script src="/app.js?v=10"></script>
 </body>
+
 </html>
