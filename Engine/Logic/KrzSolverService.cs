@@ -157,40 +157,65 @@ public sealed class KrzSolverService
 
         stepsNpk.Add(new NpkaStep(stepNpk++, "Formuła wyjściowa", expr.Format(), "Punkt startowy przekształceń równoważnych.", true));
 
-        // 1. Eliminate Iff and Xor — ONE occurrence per step
+        // 1. Eliminate Iff and Xor (all at once, listing every exact replacement in explanation)
         var curr = expr;
-        int guard = 0;
-        while (guard++ < 20 && TryStepEliminateIffXor(curr, out var next1, out var title1, out var exp1))
+        var iffReplacements = new List<string>();
+        var afterIff = EliminateIffXorTracked(curr, iffReplacements);
+        if (iffReplacements.Count > 0)
         {
-            bool ok = _z3.AreEquivalent(expr, next1);
-            stepsNpk.Add(new NpkaStep(stepNpk++, title1, next1.Format(), exp1, ok));
-            curr = next1;
+            bool ok = _z3.AreEquivalent(expr, afterIff);
+            stepsNpk.Add(new NpkaStep(stepNpk++, "Eliminacja równoważności (⇔) / XOR (⊕)", afterIff.Format(),
+                $"Zamieniono: {string.Join("; ", iffReplacements)} — ze wzoru (α ⇔ β) ⇔ (α ⇒ β) ∧ (β ⇒ α).", ok));
+            curr = afterIff;
         }
 
-        // 2. Eliminate Implication — ONE implication per step (outermost first)
-        guard = 0;
-        while (guard++ < 25 && TryStepEliminateImpl(curr, out var next2, out var exp2))
+        // 2. Eliminate Implication:
+        // Step 2a: outermost implication first (if top-level is Impl and there are inner Impl too) so the user clearly sees the outer negation!
+        if (curr is LogicBinary { Op: BinaryLogicOp.Impl } topImpl && (ContainsImpl(topImpl.Left) || ContainsImpl(topImpl.Right)))
         {
-            bool ok = _z3.AreEquivalent(expr, next2);
-            stepsNpk.Add(new NpkaStep(stepNpk++, "Eliminacja implikacji (⇒)", next2.Format(), exp2, ok));
-            curr = next2;
+            var afterTop = new LogicBinary(BinaryLogicOp.Or, new LogicNot(topImpl.Left), topImpl.Right);
+            bool ok = _z3.AreEquivalent(expr, afterTop);
+            stepsNpk.Add(new NpkaStep(stepNpk++, "Eliminacja głównej implikacji (⇒)", afterTop.Format(),
+                $"Najpierw zamieniamy główną (zewnętrzną) implikację ({topImpl.Left.Format()} ⇒ {topImpl.Right.Format()}) na ¬({topImpl.Left.Format()}) ∨ ({topImpl.Right.Format()}) z prawa: (α ⇒ β) ⇔ ¬α ∨ β.", ok));
+            curr = afterTop;
         }
 
-        // 3. Push negations inward (NNF) — ONE De Morgan / Double Negation rule per step
-        guard = 0;
-        while (guard++ < 30 && TryStepPushNegation(curr, out var next3, out var title3, out var exp3))
+        // Step 2b: remaining implications in one clear step with every replacement listed explicitly
+        var implReplacements = new List<string>();
+        var afterImpl = EliminateImplTracked(curr, implReplacements);
+        if (implReplacements.Count > 0)
         {
-            bool ok = _z3.AreEquivalent(expr, next3);
-            stepsNpk.Add(new NpkaStep(stepNpk++, title3, next3.Format(), exp3, ok));
-            curr = next3;
+            bool ok = _z3.AreEquivalent(expr, afterImpl);
+            stepsNpk.Add(new NpkaStep(stepNpk++, "Eliminacja implikacji (⇒)", afterImpl.Format(),
+                $"Zastosowano prawo eliminacji implikacji (α ⇒ β) ⇔ ¬α ∨ β dla: {string.Join("; ", implReplacements)}.", ok));
+            curr = afterImpl;
         }
 
-        var nnf = ToNnf(curr);
-        if (nnf.CanonicalKey() != curr.CanonicalKey())
+        // 3. Push negations inward (NNF):
+        // Step 3a: De Morgan laws (keeping ¬¬ visible so the next step explicitly shows double negation!)
+        var dmNotes = new List<string>();
+        var afterDm = ApplyDeMorganOnly(curr, dmNotes);
+        if (dmNotes.Count > 0)
+        {
+            bool ok = _z3.AreEquivalent(expr, afterDm);
+            stepsNpk.Add(new NpkaStep(stepNpk++, "Prawa de Morgana (wprowadzenie negacji do nawiasów)", afterDm.Format(),
+                $"Wprowadzono negacje do środka: {string.Join("; ", dmNotes.Distinct())}.", ok));
+            curr = afterDm;
+        }
+
+        // Step 3b: Double negation elimination (all ¬¬α -> α in one clean step, listing each one!)
+        var dnegNotes = new List<string>();
+        var nnf = EliminateDoubleNegTracked(curr, dnegNotes);
+        if (dnegNotes.Count > 0)
         {
             bool ok = _z3.AreEquivalent(expr, nnf);
-            stepsNpk.Add(new NpkaStep(stepNpk++, "Dokończenie NNF (de Morgan i podwójna negacja)", nnf.Format(),
-                "Wprowadzono pozostałe negacje do wnętrza za pomocą praw de Morgana i podwójnej negacji.", ok));
+            stepsNpk.Add(new NpkaStep(stepNpk++, "Prawo podwójnej negacji (¬¬α ⇔ α)", nnf.Format(),
+                $"Usunięto podwójne negacje: {string.Join(", ", dnegNotes.Distinct())}.", ok));
+            curr = nnf;
+        }
+        else
+        {
+            nnf = ToNnf(curr);
             curr = nnf;
         }
 
@@ -200,11 +225,9 @@ public sealed class KrzSolverService
             stepsNpa.Add(s with { StepNumber = stepNpa++ });
 
         // 4A. Smart human-like reduction & distribution to NPKA:
-        // Before blind distribution, simplify using absorption (p ∨ (p ∧ q) ⇔ p), contradiction (p ∧ ¬p ⇔ 0),
-        // excluded middle (p ∨ ¬p ⇔ 1), and always distribute the simplest conjunction against literals first!
         var cnfCurr = curr;
-        guard = 0;
-        while (guard++ < 20)
+        int guard = 0;
+        while (guard++ < 12)
         {
             if (TryStepSmartSimplify(cnfCurr, out var simpNext, out var simpTitle, out var simpExp))
             {
@@ -215,7 +238,7 @@ public sealed class KrzSolverService
             }
             if (TryStepSmartDistributeOrOverAnd(cnfCurr, out var distNext, out var distExp))
             {
-                if (distNext.CanonicalKey().Length > 340) break;
+                if (distNext.CanonicalKey().Length > 260) break;
                 bool ok = _z3.AreEquivalent(expr, distNext);
                 stepsNpk.Add(new NpkaStep(stepNpk++, "Rozdzielność alternatywy (∨) względem koniunkcji (∧)", distNext.Format(), distExp, ok));
                 cnfCurr = distNext;
@@ -233,7 +256,7 @@ public sealed class KrzSolverService
             var finalNpkExpr = BuildCnfExpr(cnfClauses);
             bool npkOk = _z3.AreEquivalent(expr, finalNpkExpr);
             stepsNpk.Add(new NpkaStep(stepNpk++, "Normalna Postać Koniunkcyjno-Alternatywna (NPKA)", finalNpkFormatted,
-                "Zapis końcowy jako koniunkcja klauzul alternatywnych (usunięto zbędne nawiasy dzięki łączności ∨ i ∧ oraz powtórzenia).", npkOk));
+                "Zapis końcowy jako koniunkcja klauzul alternatywnych (z zastosowaniem łączności ∨/∧ oraz redukcji duplikatów).", npkOk));
         }
 
         // Analyze NPKA clauses
@@ -428,6 +451,111 @@ public sealed class KrzSolverService
         return false;
     }
 
+    private static bool ContainsImpl(LogicExpr e) => e switch
+    {
+        LogicBinary { Op: BinaryLogicOp.Impl } => true,
+        LogicBinary b => ContainsImpl(b.Left) || ContainsImpl(b.Right),
+        LogicNot n => ContainsImpl(n.Inner),
+        _ => false
+    };
+
+    private static LogicExpr EliminateIffXorTracked(LogicExpr e, List<string> notes)
+    {
+        switch (e)
+        {
+            case LogicNot n:
+                return new LogicNot(EliminateIffXorTracked(n.Inner, notes));
+            case LogicBinary { Op: BinaryLogicOp.Iff } b:
+                var l1 = EliminateIffXorTracked(b.Left, notes);
+                var r1 = EliminateIffXorTracked(b.Right, notes);
+                notes.Add($"({l1.Format()} ⇔ {r1.Format()}) → ({l1.Format()} ⇒ {r1.Format()}) ∧ ({r1.Format()} ⇒ {l1.Format()})");
+                return new LogicBinary(BinaryLogicOp.And,
+                    new LogicBinary(BinaryLogicOp.Impl, l1, r1),
+                    new LogicBinary(BinaryLogicOp.Impl, r1, l1));
+            case LogicBinary { Op: BinaryLogicOp.Xor } b:
+                var l2 = EliminateIffXorTracked(b.Left, notes);
+                var r2 = EliminateIffXorTracked(b.Right, notes);
+                notes.Add($"({l2.Format()} ⊕ {r2.Format()}) → ({l2.Format()} ∨ {r2.Format()}) ∧ ¬({l2.Format()} ∧ {r2.Format()})");
+                return new LogicBinary(BinaryLogicOp.And,
+                    new LogicBinary(BinaryLogicOp.Or, l2, r2),
+                    new LogicNot(new LogicBinary(BinaryLogicOp.And, l2, r2)));
+            case LogicBinary b:
+                return new LogicBinary(b.Op, EliminateIffXorTracked(b.Left, notes), EliminateIffXorTracked(b.Right, notes));
+            default:
+                return e;
+        }
+    }
+
+    private static LogicExpr EliminateImplTracked(LogicExpr e, List<string> notes)
+    {
+        switch (e)
+        {
+            case LogicNot n:
+                return new LogicNot(EliminateImplTracked(n.Inner, notes));
+            case LogicBinary { Op: BinaryLogicOp.Impl } b:
+                var l = EliminateImplTracked(b.Left, notes);
+                var r = EliminateImplTracked(b.Right, notes);
+                notes.Add($"({l.Format()} ⇒ {r.Format()}) → (¬{WrapIfComplex(l)} ∨ {r.Format()})");
+                return new LogicBinary(BinaryLogicOp.Or, new LogicNot(l), r);
+            case LogicBinary b:
+                return new LogicBinary(b.Op, EliminateImplTracked(b.Left, notes), EliminateImplTracked(b.Right, notes));
+            default:
+                return e;
+        }
+    }
+
+    private static LogicExpr ApplyDeMorganOnly(LogicExpr e, List<string> notes)
+    {
+        switch (e)
+        {
+            case LogicNot n:
+                if (n.Inner is LogicBinary { Op: BinaryLogicOp.And } ba)
+                {
+                    notes.Add($"I prawo de Morgana: ¬({ba.Format()}) → ¬{WrapIfComplex(ba.Left)} ∨ ¬{WrapIfComplex(ba.Right)}");
+                    return new LogicBinary(BinaryLogicOp.Or,
+                        ApplyDeMorganOnly(new LogicNot(ba.Left), notes),
+                        ApplyDeMorganOnly(new LogicNot(ba.Right), notes));
+                }
+                if (n.Inner is LogicBinary { Op: BinaryLogicOp.Or } bo)
+                {
+                    notes.Add($"II prawo de Morgana: ¬({bo.Format()}) → ¬{WrapIfComplex(bo.Left)} ∧ ¬{WrapIfComplex(bo.Right)}");
+                    return new LogicBinary(BinaryLogicOp.And,
+                        ApplyDeMorganOnly(new LogicNot(bo.Left), notes),
+                        ApplyDeMorganOnly(new LogicNot(bo.Right), notes));
+                }
+                if (n.Inner is LogicNot nn && nn.Inner is LogicBinary)
+                {
+                    // Push inside double negation only if inner contains binary (keeps ¬¬var visible!)
+                    return new LogicNot(new LogicNot(ApplyDeMorganOnly(nn.Inner, notes)));
+                }
+                return new LogicNot(ApplyDeMorganOnly(n.Inner, notes));
+            case LogicBinary b:
+                return new LogicBinary(b.Op, ApplyDeMorganOnly(b.Left, notes), ApplyDeMorganOnly(b.Right, notes));
+            default:
+                return e;
+        }
+    }
+
+    private static LogicExpr EliminateDoubleNegTracked(LogicExpr e, List<string> notes)
+    {
+        switch (e)
+        {
+            case LogicNot { Inner: LogicNot nn }:
+                var inner = EliminateDoubleNegTracked(nn.Inner, notes);
+                notes.Add($"¬¬{WrapIfComplex(inner)} → {inner.Format()}");
+                return inner;
+            case LogicNot { Inner: LogicConst c }:
+                notes.Add($"¬{(c.Value ? 1 : 0)} → {(!c.Value ? 1 : 0)}");
+                return new LogicConst(!c.Value);
+            case LogicNot n:
+                return new LogicNot(EliminateDoubleNegTracked(n.Inner, notes));
+            case LogicBinary b:
+                return new LogicBinary(b.Op, EliminateDoubleNegTracked(b.Left, notes), EliminateDoubleNegTracked(b.Right, notes));
+            default:
+                return e;
+        }
+    }
+
     private static void FlattenOp(LogicExpr e, BinaryLogicOp op, List<LogicExpr> acc)
     {
         if (e is LogicBinary b && b.Op == op)
@@ -544,7 +672,25 @@ public sealed class KrzSolverService
                         disjuncts.RemoveAt(i);
                         next = RebuildOp(disjuncts, BinaryLogicOp.Or, false);
                         title = "Uproszczenie (przemienność + prawo pochłaniania)";
-                        explanation = $"Połączono {other.Format()} z członem ({absorbed}) dzięki przemienności/łączności ∨ — z prawa pochłaniania α ∨ (α ∧ β) ⇔ α cały człon ({absorbed}) znika!";
+                        explanation = $"Szybki skrót: łączymy {other.Format()} z członem ({absorbed}) (przemienność/łączność ∨) — z prawa pochłaniania α ∨ (α ∧ β) ⇔ α cały człon ({absorbed}) znika!";
+                        return true;
+                    }
+                }
+
+                // Complement reduction inside OR: α ∨ (¬α ∧ β) ⇔ α ∨ β (huge shortcut for KRZ 7 & KRZ 8!)
+                foreach (var other in disjuncts)
+                {
+                    if (ReferenceEquals(other, disjuncts[i])) continue;
+                    int compIdx = conjuncts.FindIndex(c => IsComplementaryPair(c, other));
+                    if (compIdx >= 0)
+                    {
+                        string origAnd = disjuncts[i].Format();
+                        string removedLit = conjuncts[compIdx].Format();
+                        conjuncts.RemoveAt(compIdx);
+                        disjuncts[i] = RebuildOp(conjuncts, BinaryLogicOp.And, true);
+                        next = RebuildOp(disjuncts, BinaryLogicOp.Or, false);
+                        title = "Szybkie uproszczenie z negacją (α ∨ (¬α ∧ β) ⇔ α ∨ β)";
+                        explanation = $"Wskazówka: skoro w alternatywie mamy już {other.Format()}, to z rozdzielności i wyłączonego środka {other.Format()} ∨ ({origAnd}) ⇔ ({other.Format()} ∨ {removedLit}) ∧ ({other.Format()} ∨ {disjuncts[i].Format()}) ⇔ 1 ∧ ({other.Format()} ∨ {disjuncts[i].Format()}) — wykreślamy {removedLit} ze środka!";
                         return true;
                     }
                 }
@@ -592,6 +738,23 @@ public sealed class KrzSolverService
                         next = new LogicConst(false);
                         title = "Uproszczenie (prawo sprzeczności)";
                         explanation = $"Połączono {conjuncts[i].Format()} oraz {conjuncts[j].Format()}: ({conjuncts[i].Format()} ∧ {conjuncts[j].Format()}) ⇔ 0.";
+                        return true;
+                    }
+                }
+            }
+
+            // Duplicate conjuncts inside AND (idempotence: p ∧ p => p)
+            for (int i = 0; i < conjuncts.Count; i++)
+            {
+                for (int j = i + 1; j < conjuncts.Count; j++)
+                {
+                    if (conjuncts[i].CanonicalKey() == conjuncts[j].CanonicalKey())
+                    {
+                        string dup = conjuncts[j].Format();
+                        conjuncts.RemoveAt(j);
+                        next = RebuildOp(conjuncts, BinaryLogicOp.And, true);
+                        title = "Uproszczenie (idempotentność ∧)";
+                        explanation = $"Usunięto powtórzony czynnik {dup} z prawa idempotentności: α ∧ α ⇔ α.";
                         return true;
                     }
                 }

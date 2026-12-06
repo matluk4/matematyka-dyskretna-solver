@@ -86,7 +86,7 @@ if (args.Contains("--self-test"))
             bool m2 = res.Method2Npka.NpkShowsTautology;
             bool m3 = res.Method3ShortMethod.AllBranchesContradict;
             bool ok = res.Success && res.IsTautology == expTaut && res.Z3.UsedZ3 && m1 == expTaut && m2 == expTaut && m3 == expTaut;
-            Console.WriteLine($"[{(ok ? "PASS" : "FAIL")}] {p.Id,-6} | taut={res.IsTautology,-5} | M1={m1} M2={m2} M3={m3} | branches={res.Method3ShortMethod.Branches.Count} | {p.Formula}");
+            Console.WriteLine($"[{(ok ? "PASS" : "FAIL")}] {p.Id,-6} | taut={res.IsTautology,-5} | npka_steps={res.Method2Npka.StepsToNpk.Count,2} | branches={res.Method3ShortMethod.Branches.Count} | {p.Formula}");
             if (!ok) { failed++; Console.WriteLine($"   ERROR: {res.Error}"); }
         }
     }
@@ -128,7 +128,7 @@ if (args.Contains("--self-test"))
             bool m2 = res.Method2Npka.NpkShowsTautology;
             bool m3 = res.Method3ShortMethod.AllBranchesContradict;
             bool ok = res.Success && res.Z3.UsedZ3 && m1 == res.IsTautology && m2 == res.IsTautology && m3 == res.IsTautology;
-            Console.WriteLine($"[{(ok ? "PASS" : "FAIL")}] {r.Id,-7} | taut={res.IsTautology,-5} | M1={m1} M2={m2} M3={m3} | branches={res.Method3ShortMethod.Branches.Count} | {r.Formula}");
+            Console.WriteLine($"[{(ok ? "PASS" : "FAIL")}] {r.Id,-7} | taut={res.IsTautology,-5} | npka_steps={res.Method2Npka.StepsToNpk.Count,2} | branches={res.Method3ShortMethod.Branches.Count} | {r.Formula}");
             if (!ok) { failed++; Console.WriteLine($"   ERROR: {res.Error}"); }
         }
     }
