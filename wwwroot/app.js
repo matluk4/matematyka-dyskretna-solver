@@ -377,10 +377,9 @@ createApp({
       const t = title.toLowerCase();
       if (t.includes('równoważności') || t.includes('xor')) return 'iff';
       if (t.includes('implikacji')) return 'impl';
-      if (t.includes('nnf') || t.includes('negacyjna')) return 'nnf';
+      if (t.includes('nnf') || t.includes('negacyj') || t.includes('morgan') || t.includes('negacji')) return 'nnf';
       if (t.includes('uproszczenie')) return 'simplify';
-      if (t.includes('koniunkcyjna') || t.includes('npk')) return 'dist_npk';
-      if (t.includes('alternatywna') || t.includes('npa')) return 'dist_npa';
+      if (t.includes('rozdzielność') || t.includes('koniunkcyjno') || t.includes('koniunkcyjna') || t.includes('npka') || t.includes('npk')) return 'dist_npk';
       return null;
     },
 
