@@ -5,10 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Matematyka Dyskretna — Solver Z3 (Teoria Mnogości &amp; KRZ)</title>
-  <link rel="stylesheet" href="/styles.css?v=10" />
+  <link rel="stylesheet" href="/styles.css?v=11" />
   <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 </head>
 
 <body>
@@ -711,7 +709,10 @@
           <div>
             <h2>📷 Skaner Plików — PDF, Zdjęcie lub Wklejony tekst (100% bez kluczy API!)</h2>
             <p>
-              <strong>Działa całkowicie lokalnie i za darmo:</strong> pliki <strong>PDF</strong> czyta wbudowany silnik <code>PDF.js</code> (idealnie rozpoznaje nawet symbole z list zadań UAM!), <strong>zdjęcia/screeny</strong> skanuje lokalny OCR <code>Tesseract.js</code> w przeglądarce, a nasz parser C# + <strong>Z3</strong> automatycznie rozpoznaje TM/KRZ i rozwiązuje wszystko na 3 metody.
+              <strong>Działa całkowicie lokalnie i za darmo:</strong> pliki <strong>PDF</strong> czyta wbudowany silnik
+              <code>PDF.js</code> (idealnie rozpoznaje nawet symbole z list zadań UAM!),
+              <strong>zdjęcia/screeny</strong> skanuje lokalny OCR <code>Tesseract.js</code> w przeglądarce, a nasz
+              parser C# + <strong>Z3</strong> automatycznie rozpoznaje TM/KRZ i rozwiązuje wszystko na 3 metody.
             </p>
           </div>
           <div class="ocr-key-status">
@@ -720,25 +721,16 @@
         </div>
 
         <div class="input-card">
-          <div
-            class="dropzone"
-            :class="{ 'dropzone-active': isDraggingFile }"
-            @dragover.prevent="isDraggingFile = true"
-            @dragleave.prevent="isDraggingFile = false"
-            @drop.prevent="onOcrDrop"
-            @click="$refs.ocrFileInput.click()"
-          >
-            <input
-              ref="ocrFileInput"
-              type="file"
-              accept="image/*,application/pdf"
-              style="display:none"
-              @change="onOcrFileChange"
-            />
+          <div class="dropzone" :class="{ 'dropzone-active': isDraggingFile }" @dragover.prevent="isDraggingFile = true"
+            @dragleave.prevent="isDraggingFile = false" @drop.prevent="onOcrDrop" @click="$refs.ocrFileInput.click()">
+            <input ref="ocrFileInput" type="file" accept="image/*,application/pdf" style="display:none"
+              @change="onOcrFileChange" />
             <div v-if="!ocrFile" class="dropzone-empty">
               <div class="dz-icon">📄📸</div>
-              <div class="dz-title">Kliknij, przeciągnij plik <strong>PDF / zdjęcie</strong> tutaj albo wklej screena (<code>Cmd+V</code>)</div>
-              <div class="dz-sub">PDF-y z zadaniami odczytują się w ułamku sekundy z ~100% dokładnością • Zdjęcia skanuje lokalny Tesseract OCR</div>
+              <div class="dz-title">Kliknij, przeciągnij plik <strong>PDF / zdjęcie</strong> tutaj albo wklej screena
+                (<code>Cmd+V</code>)</div>
+              <div class="dz-sub">PDF-y z zadaniami odczytują się w ułamku sekundy z ~100% dokładnością • Zdjęcia
+                skanuje lokalny Tesseract OCR</div>
             </div>
             <div v-else class="dropzone-preview" @click.stop>
               <img v-if="ocrPreviewUrl" :src="ocrPreviewUrl" alt="Podgląd zadania" class="ocr-thumb" />
@@ -758,13 +750,10 @@
           </div>
 
           <div class="ocr-raw-box">
-            <label for="ocrRawText">Lub wklej / popraw odczytany tekst z PDF / Worda / zdjęcia (każde zadanie w nowej linii):</label>
-            <textarea
-              id="ocrRawText"
-              v-model="ocrRawText"
-              rows="4"
-              placeholder="Możesz tu wkleić całą listę zadań skopiowaną z PDF-a (nawet z symbolami ∪ ∩ ⇒ ⇔ lub krzakami z PDF-a UAM) i kliknąć przycisk poniżej..."
-            ></textarea>
+            <label for="ocrRawText">Lub wklej / popraw odczytany tekst z PDF / Worda / zdjęcia (każde zadanie w nowej
+              linii):</label>
+            <textarea id="ocrRawText" v-model="ocrRawText" rows="4"
+              placeholder="Możesz tu wkleić całą listę zadań skopiowaną z PDF-a (nawet z symbolami ∪ ∩ ⇒ ⇔ lub krzakami z PDF-a UAM) i kliknąć przycisk poniżej..."></textarea>
             <div class="ocr-raw-actions">
               <button class="btn-primary" @click="parseOcrRawText" :disabled="loadingOcr || !ocrRawText.trim()">
                 ⚡ Wyłuskaj zadania z tekstu
@@ -783,7 +772,8 @@
 
         <div v-if="ocrResult && ocrResult.success" class="results-wrap">
           <div class="ocr-summary-box">
-            <strong>✅ Wykryto {{ ocrResult.tasks.length }} {{ ocrResult.tasks.length === 1 ? 'zadanie' : 'zadań' }}:</strong>
+            <strong>✅ Wykryto {{ ocrResult.tasks.length }} {{ ocrResult.tasks.length === 1 ? 'zadanie' : 'zadań'
+              }}:</strong>
             <span>{{ ocrResult.summary }}</span>
           </div>
 
@@ -819,7 +809,7 @@
     </main>
   </div>
 
-  <script src="/app.js?v=10"></script>
+  <script src="/app.js?v=11"></script>
 </body>
 
 </html>

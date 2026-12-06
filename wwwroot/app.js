@@ -390,7 +390,23 @@ createApp({
       }
     },
 
+    loadScriptOnce(src) {
+      return new Promise((resolve, reject) => {
+        if (document.querySelector(`script[src="${src}"]`)) { resolve(); return; }
+        const s = document.createElement('script');
+        s.src = src;
+        s.async = true;
+        s.onload = () => resolve();
+        s.onerror = () => reject(new Error('Nie udało się załadować biblioteki: ' + src));
+        document.head.appendChild(s);
+      });
+    },
+
     async extractTextFromPdf(file) {
+      if (!window.pdfjsLib) {
+        this.ocrProgressText = 'Ładuję silnik PDF.js...';
+        await this.loadScriptOnce('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js');
+      }
       if (!window.pdfjsLib) throw new Error('Biblioteka PDF.js nie załadowała się.');
       window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
       const buf = await file.arrayBuffer();
@@ -417,6 +433,10 @@ createApp({
     },
 
     async extractTextFromImage(file) {
+      if (!window.Tesseract) {
+        this.ocrProgressText = 'Ładuję lokalny silnik OCR (Tesseract.js)...';
+        await this.loadScriptOnce('https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js');
+      }
       if (!window.Tesseract) throw new Error('Biblioteka Tesseract.js nie załadowała się.');
       this.ocrProgressText = 'Uruchamiam lokalny OCR (Tesseract.js)...';
       const result = await window.Tesseract.recognize(file, 'eng+pol', {
