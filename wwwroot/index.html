@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Matematyka Dyskretna — Solver Z3 (Teoria Mnogości &amp; KRZ)</title>
-  <link rel="stylesheet" href="/styles.css?v=6" />
+  <link rel="stylesheet" href="/styles.css?v=8" />
   <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
 </head>
 <body>
@@ -41,6 +41,10 @@
       <button class="nav-btn nav-btn-review" :class="{ active: activeTab === 'review' }" @click="activeTab = 'review'">
         <span class="nav-icon">🎯</span> Powtórka (Kolokwium)
         <span class="nav-badge">{{ reviewDoneCount }}/{{ reviewTasks.length }}</span>
+      </button>
+      <button class="nav-btn nav-btn-class4" :class="{ active: activeTab === 'class4' }" @click="activeTab = 'class4'">
+        <span class="nav-icon">📝</span> Zajęcia 4 (Zad. 18–26)
+        <span class="nav-badge">{{ class4Tasks.length }}</span>
       </button>
     </nav>
 
@@ -102,9 +106,14 @@
             </div>
             <div class="z3-meta">
               <div class="z3-tag">Solver Z3: <strong>{{ setResult.z3.status }}</strong> ({{ setResult.z3.elapsedMs }} ms)</div>
-              <button class="btn-ghost" @click="showSetSmt = !showSetSmt">
-                {{ showSetSmt ? 'Ukryj SMT-LIB2' : 'Pokaż SMT-LIB2 (Z3)' }}
-              </button>
+              <div class="meta-actions">
+                <button v-if="setResult.equivalentKrzFormula" class="btn-switch-mode" @click="convertCurrentSetToKrz" :title="'Przelicz w KRZ: ' + setResult.equivalentKrzFormula">
+                  🔄 Zobacz to samo w KRZ
+                </button>
+                <button class="btn-ghost" @click="showSetSmt = !showSetSmt">
+                  {{ showSetSmt ? 'Ukryj SMT-LIB2' : 'Pokaż SMT-LIB2 (Z3)' }}
+                </button>
+              </div>
             </div>
           </div>
 
@@ -417,9 +426,14 @@
             </div>
             <div class="z3-meta">
               <div class="z3-tag">Solver Z3: <strong>{{ krzResult.z3.status }}</strong> ({{ krzResult.z3.elapsedMs }} ms)</div>
-              <button class="btn-ghost" @click="showKrzSmt = !showKrzSmt">
-                {{ showKrzSmt ? 'Ukryj SMT-LIB2' : 'Pokaż SMT-LIB2 (Z3)' }}
-              </button>
+              <div class="meta-actions">
+                <button v-if="lastSetFormulaForComparison" class="btn-switch-mode" @click="returnToSetComparison">
+                  ← Wróć do widoku TM ({{ lastSetFormulaForComparison }})
+                </button>
+                <button class="btn-ghost" @click="showKrzSmt = !showKrzSmt">
+                  {{ showKrzSmt ? 'Ukryj SMT-LIB2' : 'Pokaż SMT-LIB2 (Z3)' }}
+                </button>
+              </div>
             </div>
           </div>
 
@@ -587,14 +601,18 @@
         <div v-for="(items, category) in groupedPresets" :key="category" class="preset-group">
           <h3>{{ category }}</h3>
           <div class="preset-grid">
-            <button v-for="p in items" :key="p.id" class="preset-card" @click="openPreset(p)">
+            <div v-for="p in items" :key="p.id" class="preset-card" @click="openPreset(p)">
               <div class="preset-top">
                 <span class="preset-id">{{ p.id }}</span>
                 <span class="preset-note" v-if="p.note">{{ p.note }}</span>
               </div>
               <div class="preset-formula">{{ p.formula }}</div>
               <div class="preset-title">{{ p.title }}</div>
-            </button>
+              <div class="preset-actions" v-if="p.module === 'sets'">
+                <button class="mini-btn mini-tm" @click.stop="openPreset(p)">TM (Venn • Wprost)</button>
+                <button class="mini-btn mini-krz" @click.stop="openSetPresetAsKrz(p)">🔄 Jako KRZ (NPKA • Skrócona)</button>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -630,6 +648,40 @@
               </div>
               <div class="preset-formula">{{ p.formula }}</div>
               <div class="preset-title">{{ p.title }}</div>
+              <div class="preset-actions" v-if="p.module === 'sets'">
+                <button class="mini-btn mini-tm" @click.stop="openPreset(p)">TM (Venn • Wprost)</button>
+                <button class="mini-btn mini-krz" @click.stop="openSetPresetAsKrz(p)">🔄 Jako KRZ (NPKA • Skrócona)</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== MODULE 5: ZAJĘCIA 4 (ZADANIA 18–26 Z PDF) ==================== -->
+      <section v-show="activeTab === 'class4'" class="module-section">
+        <div class="review-header-card class4-header">
+          <div>
+            <h2>📝 Zajęcia 4 — Logika KRZ (Zadania 18, 20, 21, 22, 23, 24, 25, 26)</h2>
+            <p>Kompletna lista zadań z pliku ćwiczeniowego z logiki KRZ. Kliknij dowolny podpunkt, aby zobaczyć pełne rozwiązanie wszystkimi 3 metodami (Tabela 0–1, NPKA + ściągawka, Metoda skrócona + Z3).</p>
+          </div>
+        </div>
+
+        <div class="class4-tip-box">
+          <strong>🕵️ Podsumowanie Zadania 26 (Raport młodego aspiranta):</strong>
+          Oznaczenia: <code>s</code> = świadek był zastraszony, <code>h</code> = Henry popełnił samobójstwo, <code>t</code> = testament odnaleziono.
+          Z raportu wynika logicznie: <strong>1) Świadek NIE był zastraszony (¬s = Tautologia)</strong>, <strong>2) Henry popełnił samobójstwo (h = Tautologia)</strong>, <strong>3) O testamencie NIE da się rozstrzygnąć (t nie wynika jednoznacznie)</strong> — kliknij podpunkty 26.1–26.3 poniżej, aby zobaczyć dowody!
+        </div>
+
+        <div v-for="(items, category) in groupedClass4Tasks" :key="category" class="preset-group">
+          <h3>{{ category }}</h3>
+          <div class="preset-grid">
+            <div v-for="p in items" :key="p.id" class="preset-card" @click="openPreset(p)">
+              <div class="preset-top">
+                <span class="preset-id">{{ p.id }}</span>
+                <span class="preset-note" v-if="p.note">{{ p.note }}</span>
+              </div>
+              <div class="preset-formula">{{ p.formula }}</div>
+              <div class="preset-title">{{ p.title }}</div>
             </div>
           </div>
         </div>
@@ -637,6 +689,6 @@
     </main>
   </div>
 
-  <script src="/app.js?v=7"></script>
+  <script src="/app.js?v=8"></script>
 </body>
 </html>

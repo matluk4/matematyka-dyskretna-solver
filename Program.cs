@@ -50,6 +50,7 @@ app.MapPost("/api/solve/krz", (SolveRequest req, KrzSolverService solver) =>
 
 app.MapGet("/api/presets", () => Results.Ok(BuildPresets()));
 app.MapGet("/api/review", () => Results.Ok(BuildReviewTasks()));
+app.MapGet("/api/class4", () => Results.Ok(BuildClass4Tasks()));
 
 if (args.Contains("--self-test"))
 {
@@ -131,6 +132,19 @@ if (args.Contains("--self-test"))
             Console.WriteLine($"[{(ok ? "PASS" : "FAIL")}] {r.Id,-7} | taut={res.IsTautology,-5} | npka_steps={res.Method2Npka.StepsToNpk.Count,2} | branches={res.Method3ShortMethod.Branches.Count} | {r.Formula}");
             if (!ok) { failed++; Console.WriteLine($"   ERROR: {res.Error}"); }
         }
+    }
+
+    // Test all Class 4 (Zadania 18–26) tasks!
+    Console.WriteLine("--- ZAJĘCIA 4 (Zadania 18–26 z PDF) ---");
+    foreach (var c in BuildClass4Tasks())
+    {
+        var res = krzSolver.Solve(c.Formula);
+        bool m1 = res.Method1TruthTable.FalseCount == 0;
+        bool m2 = res.Method2Npka.NpkShowsTautology;
+        bool m3 = res.Method3ShortMethod.AllBranchesContradict;
+        bool ok = res.Success && res.Z3.UsedZ3 && m1 == res.IsTautology && m2 == res.IsTautology && m3 == res.IsTautology;
+        Console.WriteLine($"[{(ok ? "PASS" : "FAIL")}] {c.Id,-7} | {res.Classification,-13} | npka_steps={res.Method2Npka.StepsToNpk.Count,2} | branches={res.Method3ShortMethod.Branches.Count} | {c.Formula}");
+        if (!ok) { failed++; Console.WriteLine($"   ERROR: {res.Error}"); }
     }
 
     Console.WriteLine($"SELF-TEST DONE. Failures: {failed}");
@@ -223,4 +237,54 @@ static List<PresetTask> BuildReviewTasks() => new()
     new("TTM 14", "Zadania TTM — Teoria Mnogości (1–16)", "sets", "Cykliczna suma różnic dla 3 zbiorów", "(A \\ B) ∪ (B \\ C) ∪ (C \\ A) = (A ∪ B ∪ C) \\ (A ∩ B ∩ C)", "3 zbiory — klasyk!"),
     new("TTM 15", "Zadania TTM — Teoria Mnogości (1–16)", "sets", "Różnica z dopełnieniem C'", "A \\ (B \\ C') = (A \\ B) ∪ (A \\ C)", "3 zbiory"),
     new("TTM 16", "Zadania TTM — Teoria Mnogości (1–16)", "sets", "Podwójnie zagnieżdżone dopełnienia", "[(A' \\ B)' \\ C]' = A' ∪ B ∪ C", "3 zbiory")
+};
+
+static List<PresetTask> BuildClass4Tasks() => new()
+{
+    // Zadanie 18 (tautologia / spełnialna / sprzeczna)
+    new("18a", "Zadanie 18 — Tautologie, spełnialne i sprzeczne", "krz", "18a) Prawo kontrapozycji", "(p ⇒ q) ⇒ (¬q ⇒ ¬p)", "Sprawdź: a/b/c"),
+    new("18b", "Zadanie 18 — Tautologie, spełnialne i sprzeczne", "krz", "18b) Alternatywa 3 zmiennych i implikacja", "(p ∨ q ∨ r) ⇒ (¬p ⇒ ((q ∨ r) ∧ ¬p))", "Sprawdź: a/b/c"),
+    new("18c", "Zadanie 18 — Tautologie, spełnialne i sprzeczne", "krz", "18c) Kontrapozycja z koniunkcją", "((p ∧ q) ⇒ r) ⇒ ((p ∧ ¬r) ⇒ ¬q)", "Sprawdź: a/b/c"),
+    new("18d", "Zadanie 18 — Tautologie, spełnialne i sprzeczne", "krz", "18d) Koniunkcja a alternatywy", "(p ∧ (q ∧ r)) ⇒ ((p ∨ q) ∧ (p ∨ r))", "Sprawdź: a/b/c"),
+    new("18e", "Zadanie 18 — Tautologie, spełnialne i sprzeczne", "krz", "18e) Charakteryzacja implikacji przez koniunkcję", "(p ⇒ q) ⇔ ((p ∧ q) ⇔ p)", "Sprawdź: a/b/c"),
+    new("18f", "Zadanie 18 — Tautologie, spełnialne i sprzeczne", "krz", "18f) Rozbicie poprzednika alternatywy", "((p ∨ q) ⇒ r) ⇒ ((p ⇒ r) ∨ (q ⇒ r))", "Sprawdź: a/b/c"),
+    new("18g", "Zadanie 18 — Tautologie, spełnialne i sprzeczne", "krz", "18g) Modus Ponens", "((p ⇒ q) ∧ p) ⇒ q", "Sprawdź: a/b/c"),
+    new("18h", "Zadanie 18 — Tautologie, spełnialne i sprzeczne", "krz", "18h) Dwie implikacje (4 zmienne: p, q, r, s)", "((p ⇒ q) ∧ (r ⇒ s)) ⇒ ((p ∧ s) ⇒ (q ∨ r))", "Sprawdź: a/b/c"),
+
+    // Zadanie 20 (metoda skrócona)
+    new("20a", "Zadanie 20 — Metoda skrócona", "krz", "20a) Alternatywa ⇒ koniunkcja", "(p ∨ q) ⇒ (p ∧ q)", "Metoda skrócona"),
+    new("20b", "Zadanie 20 — Metoda skrócona", "krz", "20b) Prawo dołączania alternatywy", "p ⇒ (p ∨ q)", "Metoda skrócona"),
+    new("20c", "Zadanie 20 — Metoda skrócona", "krz", "20c) Sylogizm hipotetyczny (postać implikacyjna)", "(p ⇒ q) ⇒ [(q ⇒ r) ⇒ (p ⇒ r)]", "Metoda skrócona"),
+
+    // Zadanie 21 (postać NPKA)
+    new("21a", "Zadanie 21 — Postać NPKA (koniunkcja alternatyw)", "krz", "21a) Czy NPKA i tautologia?", "(p ∨ ¬p) ∧ (q ∨ r ∨ ¬q)", "Już w NPKA"),
+    new("21b", "Zadanie 21 — Postać NPKA (koniunkcja alternatyw)", "krz", "21b) Czy NPKA i tautologia?", "(p ∨ q ∨ ¬p) ∧ (q ∨ ¬r)", "Już w NPKA"),
+    new("21c", "Zadanie 21 — Postać NPKA (koniunkcja alternatyw)", "krz", "21c) Pojedyncza klauzula NPKA", "p ∨ ¬q ∨ r ∨ ¬p", "Już w NPKA"),
+    new("21d", "Zadanie 21 — Postać NPKA (koniunkcja alternatyw)", "krz", "21d) Koniunkcja dwóch klauzul", "(p ∨ ¬q) ∧ (¬p ∨ q)", "Już w NPKA"),
+
+    // Zadanie 22 (sprawdzić metodą NPKA)
+    new("22a", "Zadanie 22 — Sprawdzić metodą NPKA", "krz", "22a) Prawo Claviusa (redukcja do absurdu)", "(p ⇒ ¬p) ⇒ ¬p", "Metoda NPKA"),
+    new("22b", "Zadanie 22 — Sprawdzić metodą NPKA", "krz", "22b) Z fałszu wynika wszystko (Duns Szkot)", "(p ∧ ¬p) ⇒ q", "Metoda NPKA"),
+    new("22c", "Zadanie 22 — Sprawdzić metodą NPKA", "krz", "22c) Monotoniczność koniunkcji", "(p ⇒ q) ⇒ ((p ∧ r) ⇒ (q ∧ r))", "Metoda NPKA"),
+
+    // Zadanie 23 (wnioskowanie: niebo/wieczór/burza)
+    new("23", "Zadanie 23 — Poprawność wnioskowania (niebo i burza)", "krz", "p=ciemne niebo, q=wieczór, r=burza ⇒ wniosek: r", "((p ⇒ (q ∨ r)) ∧ (p ∧ ¬q)) ⇒ r", "Wnioskowanie"),
+
+    // Zadanie 24 (wnioskowanie: Jan sprawny p, młody q; przesłanka ¬(p ∧ ¬q))
+    new("24a", "Zadanie 24 — Wnioskowanie (Jan: p=sprawny, q=młody)", "krz", "24a) Wniosek: Jeżeli Jan jest młody, to jest sprawny (q ⇒ p)", "¬(p ∧ ¬q) ⇒ (q ⇒ p)", "Przesłanka: ¬(p ∧ ¬q)"),
+    new("24b", "Zadanie 24 — Wnioskowanie (Jan: p=sprawny, q=młody)", "krz", "24b) Wniosek: Jeżeli Jan nie jest młody, to jest sprawny (¬q ⇒ p)", "¬(p ∧ ¬q) ⇒ (¬q ⇒ p)", "Przesłanka: ¬(p ∧ ¬q)"),
+    new("24c", "Zadanie 24 — Wnioskowanie (Jan: p=sprawny, q=młody)", "krz", "24c) Wniosek: Jeżeli Jan jest sprawny, to jest młody (p ⇒ q)", "¬(p ∧ ¬q) ⇒ (p ⇒ q)", "Przesłanka: ¬(p ∧ ¬q)"),
+    new("24d", "Zadanie 24 — Wnioskowanie (Jan: p=sprawny, q=młody)", "krz", "24d) Wniosek: Jeżeli nie jest sprawny, to nie jest młody (¬p ⇒ ¬q)", "¬(p ∧ ¬q) ⇒ (¬p ⇒ ¬q)", "Przesłanka: ¬(p ∧ ¬q)"),
+
+    // Zadanie 25 (Brutus=p, Kasjusz=q; przesłanka: p)
+    new("25a", "Zadanie 25 — Wnioskowanie (p=Brutus, q=Kasjusz)", "krz", "25a) Brutus lub Kasjusz zabił Cezara (p ∨ q)", "p ⇒ (p ∨ q)", "Przesłanka: p"),
+    new("25b", "Zadanie 25 — Wnioskowanie (p=Brutus, q=Kasjusz)", "krz", "25b) Jeśli Brutus, to nie Kasjusz (p ⇒ ¬q)", "p ⇒ (p ⇒ ¬q)", "Przesłanka: p"),
+    new("25c", "Zadanie 25 — Wnioskowanie (p=Brutus, q=Kasjusz)", "krz", "25c) Brutus i nie Kasjusz (p ∧ ¬q)", "p ⇒ (p ∧ ¬q)", "Przesłanka: p"),
+    new("25d", "Zadanie 25 — Wnioskowanie (p=Brutus, q=Kasjusz)", "krz", "25d) Jeśli nie Brutus, to Kasjusz (¬p ⇒ q)", "p ⇒ (¬p ⇒ q)", "Przesłanka: p"),
+    new("25e", "Zadanie 25 — Wnioskowanie (p=Brutus, q=Kasjusz)", "krz", "25e) Jeśli nie Kasjusz, to Brutus (¬q ⇒ p)", "p ⇒ (¬q ⇒ p)", "Przesłanka: p"),
+
+    // Zadanie 26 (Raport aspiranta: s=świadek zastraszony, h=Henry samobójstwo, t=testament odnaleziono)
+    new("26.1", "Zadanie 26 — Raport policji (s=świadek, h=Henry, t=testament)", "krz", "26.1) Pytanie 1: Czy świadek NIE był zastraszony (⇒ ¬s)?", "((¬s ∨ (h ⇒ t)) ∧ (s ⇒ ¬h) ∧ (t ⇒ h) ∧ (¬h ⇒ t)) ⇒ ¬s", "Sprawdź ¬s!"),
+    new("26.2", "Zadanie 26 — Raport policji (s=świadek, h=Henry, t=testament)", "krz", "26.2) Pytanie 2: Czy Henry popełnił samobójstwo (⇒ h)?", "((¬s ∨ (h ⇒ t)) ∧ (s ⇒ ¬h) ∧ (t ⇒ h) ∧ (¬h ⇒ t)) ⇒ h", "Sprawdź h!"),
+    new("26.3", "Zadanie 26 — Raport policji (s=świadek, h=Henry, t=testament)", "krz", "26.3) Pytanie 3: Czy testament odnaleziono (⇒ t)?", "((¬s ∨ (h ⇒ t)) ∧ (s ⇒ ¬h) ∧ (t ⇒ h) ∧ (¬h ⇒ t)) ⇒ t", "Sprawdź t!")
 };

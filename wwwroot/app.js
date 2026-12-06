@@ -51,7 +51,9 @@ createApp({
       health: {},
       presets: [],
       reviewTasks: [],
+      class4Tasks: [],
       reviewDoneIds: JSON.parse(localStorage.getItem('md_review_done') || '[]'),
+      lastSetFormulaForComparison: null,
 
       // Set Theory state
       setInput: 'A ∪ B = B ∪ A',
@@ -224,6 +226,14 @@ createApp({
       }
       return groups;
     },
+    groupedClass4Tasks() {
+      const groups = {};
+      for (const p of this.class4Tasks) {
+        if (!groups[p.category]) groups[p.category] = [];
+        groups[p.category].push(p);
+      }
+      return groups;
+    },
     reviewDoneCount() {
       return this.reviewTasks.filter(t => this.reviewDoneIds.includes(t.id)).length;
     },
@@ -235,14 +245,16 @@ createApp({
 
   async mounted() {
     try {
-      const [hRes, pRes, rRes] = await Promise.all([
+      const [hRes, pRes, rRes, c4Res] = await Promise.all([
         fetch('/api/health'),
         fetch('/api/presets'),
-        fetch('/api/review')
+        fetch('/api/review'),
+        fetch('/api/class4')
       ]);
       this.health = await hRes.json();
       this.presets = await pRes.json();
       this.reviewTasks = await rRes.json();
+      this.class4Tasks = await c4Res.json();
     } catch (e) {
       console.error('Init error:', e);
     }
@@ -294,9 +306,30 @@ createApp({
     },
 
     runKrzPreset(formula) {
+      this.lastSetFormulaForComparison = null;
       this.krzInput = formula;
       this.activeTab = 'krz';
       this.solveKrz();
+    },
+
+    convertCurrentSetToKrz() {
+      if (!this.setResult?.equivalentKrzFormula) return;
+      this.lastSetFormulaForComparison = this.setResult.normalizedFormula;
+      this.krzInput = this.setResult.equivalentKrzFormula;
+      this.activeTab = 'krz';
+      this.solveKrz();
+    },
+
+    async openSetPresetAsKrz(p) {
+      this.setInput = p.formula;
+      await this.solveSets();
+      if (this.setResult?.equivalentKrzFormula) {
+        this.convertCurrentSetToKrz();
+      }
+    },
+
+    returnToSetComparison() {
+      this.activeTab = 'sets';
     },
 
     openPreset(p) {

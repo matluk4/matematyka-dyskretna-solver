@@ -28,7 +28,8 @@ public record SetSolveResponse(
     SetTruthTableResult Method1TruthTable,
     VennDiagramResult Method2Venn,
     DirectProofResult Method3DirectProof,
-    SetCounterexample? Counterexample
+    SetCounterexample? Counterexample,
+    string? EquivalentKrzFormula = null
 );
 
 public record SetTruthTableColumn(

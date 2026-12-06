@@ -61,6 +61,8 @@ public sealed class SetSolverService
                 _ => throw new InvalidOperationException()
             };
 
+            var krzFormula = LowercaseVars(pointwiseLogic).Format(setMembershipStyle: false);
+
             return new SetSolveResponse(
                 Success: true,
                 Error: null,
@@ -75,7 +77,8 @@ public sealed class SetSolverService
                 Method1TruthTable: m1,
                 Method2Venn: m2,
                 Method3DirectProof: m3,
-                Counterexample: counterexample
+                Counterexample: counterexample,
+                EquivalentKrzFormula: krzFormula
             );
         }
         catch (Exception ex)
@@ -548,6 +551,15 @@ public sealed class SetSolverService
             _ => ($"Zaznaczamy {expr.Format()}", $"Aktywnych regionów: {activeCount} z {totalCount}.")
         };
     }
+
+    private static LogicExpr LowercaseVars(LogicExpr e) => e switch
+    {
+        LogicVar v => new LogicVar(v.Name.ToLowerInvariant()),
+        LogicConst => e,
+        LogicNot n => new LogicNot(LowercaseVars(n.Inner)),
+        LogicBinary b => new LogicBinary(b.Op, LowercaseVars(b.Left), LowercaseVars(b.Right)),
+        _ => e
+    };
 
     // ==================== CONCRETE COUNTEREXAMPLE BUILDER ====================
 
